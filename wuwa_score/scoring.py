@@ -288,9 +288,10 @@ def _potential_score_probability(candidates, remaining_slots, score_substat):
 
 
 def format_probability(probability):
-    """Keep a nonzero chance visible even when it is far below 0.01%."""
+    if 0 < probability < 0.00001:
+        return "< 0.001%"
     if 0 < probability < 0.0001:
-        return f"{probability * 100:.2e}%"
+        return f"{probability:.3%}"
     return f"{probability:.2%}"
 
 

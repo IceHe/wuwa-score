@@ -30,7 +30,7 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 主词条按 +25 的数值计分。理论最高分保留已调谐词条及其档位，用尚未出现的词条类型按各自最高档得分补齐剩余位置。
 
 - **双暴概率**按剩余词条类型等概率、不重复抽取，计算五星声骸开满五条副词条后同时拥有暴击和暴击伤害的概率。 [库洛调谐概率公示](https://sdk-prod-cdn-aws.kurogame-service.com/pro/agreement/common/language_ko/product_info.pdf#page=3)
-- **理论最高分概率**使用库洛公示的数值档位概率，计入所有能达到理论最高分的词条类型组合和数值档位。小于 0.01% 的非零概率以科学计数法显示。 [库洛词条档位概率表](https://sdk-prod-cdn-aws.kurogame-service.com/pro/agreement/common/language_ko/product_info.pdf#page=5)
+- **理论最高分概率**使用库洛公示的数值档位概率，计入所有能达到理论最高分的词条类型组合和数值档位。低于 0.001% 的非零概率显示为 `< 0.001%`。 [库洛词条档位概率表](https://sdk-prod-cdn-aws.kurogame-service.com/pro/agreement/common/language_ko/product_info.pdf#page=5)
 
 ## 模板维护
 

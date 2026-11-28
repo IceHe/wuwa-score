@@ -44,4 +44,11 @@ class TestPotentialScoreProbability(unittest.TestCase):
         score = self.score({"暴击": 1, "暴击伤害": 1, "攻击%": 1, "生命%": 1, "防御%": 1})
         expected = .03 ** 2 * (3 / 103) ** 3 / math.comb(13, 5)
         self.assertAlmostEqual(expected, score.potential_score_probability, places=16)
-        self.assertEqual("1.73e-09%", format_probability(score.potential_score_probability))
+        self.assertEqual("< 0.001%", format_probability(score.potential_score_probability))
+
+    def test_probability_display_at_threshold(self):
+        self.assertEqual("0.00%", format_probability(0))
+        self.assertEqual("< 0.001%", format_probability(0.00000999))
+        self.assertEqual("0.001%", format_probability(0.00001))
+        self.assertEqual("0.004%", format_probability(0.00004))
+        self.assertEqual("0.01%", format_probability(0.0001))
