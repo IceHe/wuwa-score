@@ -24,6 +24,7 @@ from .template_selector import TemplateSelector
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT_URL = "https://github.com/IceHe/wuwa-score"
+AUTHOR_URL = "https://space.bilibili.com/13378662"
 ANALYZING_ECHO = "正在分析新声骸…"
 WATCH_INTERVAL = 0.15
 SEARCH_INTERVAL = 0.5
@@ -310,7 +311,11 @@ class ScoreWindow:
 
         credits = tk.Frame(content, background=BG)
         credits.grid(row=7, column=0, sticky="ew", pady=(6, 0))
-        tk.Label(credits, text="作者 IceHe", bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
+        tk.Label(credits, text="作者", bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
+        ttk.Button(
+            credits, text="IceHe何瀚清", style="Score.Link.TButton", cursor="hand2",
+            command=lambda: webbrowser.open_new_tab(AUTHOR_URL),
+        ).pack(side="left", padx=(3, 0))
         ttk.Button(
             credits, text="GitHub ↗", style="Score.Link.TButton", cursor="hand2",
             command=lambda: webbrowser.open_new_tab(PROJECT_URL),

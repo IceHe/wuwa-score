@@ -36,7 +36,7 @@
 
 ## 作者与致谢
 
-`wuwa-score` 由 IceHe 开发和维护。 [GitHub 项目主页](https://github.com/IceHe/wuwa-score)
+`wuwa-score` 的开发和维护者为 [IceHe何瀚清](https://space.bilibili.com/13378662)。 [GitHub 项目主页](https://github.com/IceHe/wuwa-score)
 
 - 感谢 ok-oldking 和 OKWW 的贡献者。实时识别和声骸评分参考了 OKWW 的实现。 [OKWW](https://github.com/ok-oldking/ok-wuthering-waves)
 - 感谢 Loping151、tyql688 和 XW-UID 的贡献者。角色评分模板来自 XW-UID 的资源仓库。 [XutheringWavesUID](https://github.com/Loping151/XutheringWavesUID) · [评分资源](https://cnb.cool/loping151/XutheringWavesUID-Resources)
