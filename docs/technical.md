@@ -43,7 +43,20 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 .\.venv\Scripts\python.exe scripts\update_xwuid_echo_templates.py
 ```
 
-如果本机已有上游资源检出，可以在命令末尾加 `--no-fetch <资源目录>`。通过评分窗口的「更新角色权重」按钮更新时，程序会重新加载模板并重算当前声骸。通过命令行更新后，已打开的窗口可点一次该按钮加载新的权重。
+如果本机已有上游资源检出，可以在命令末尾加 `--no-fetch <资源目录>`。直接运行模板脚本会更新仓库中的模板快照。通过窗口更新的权重保存在 `cache/live-templates.json`，启动时优先加载，也会立即刷新评分窗口。程序更新会保留此文件。
+
+## 程序更新
+
+在项目目录可执行与窗口按钮相同的两种更新。
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.update_program program
+.\.venv\Scripts\python.exe -m scripts.update_program templates
+```
+
+Git 检出沿当前分支的上游快进更新。带 `.release-version` 的安装包跟进最新的正式 Release。通过 GitHub 的「Code」菜单下载的源码目录跟进 `main` 的源码压缩包。程序更新保留现有 Python 环境和本地权重。安装脚本或依赖清单有变化时，下次通过 `start.cmd` 启动会先运行安装脚本。
+
+缺少 Git 时，窗口在获得用户确认后安装官方 MinGit，并核验 SHA-256。命令行可显式追加 `--install-git`。便携版安装在项目的 `.runtime` 中。
 
 ## 发布 Windows ZIP
 

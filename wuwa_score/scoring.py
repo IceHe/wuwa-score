@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 
 TEMPLATE_FILE = Path(__file__).with_name("templates.json")
+LOCAL_TEMPLATE_FILE = TEMPLATE_FILE.parents[1] / "cache" / "live-templates.json"
 SCORE_PER_ECHO = 50.0
 ELEMENT_NAMES = {"冷凝", "热熔", "导电", "气动", "衍射", "湮灭"}
 SKILL_WEIGHT_INDEX = {
@@ -152,13 +153,20 @@ def _load_catalog(path):
     return TemplateCatalog(options, equipped, default)
 
 
-_catalog = _load_catalog(TEMPLATE_FILE)
+def _template_path():
+    return LOCAL_TEMPLATE_FILE if LOCAL_TEMPLATE_FILE.is_file() else TEMPLATE_FILE
 
 
-def reload_templates(path=TEMPLATE_FILE):
+try:
+    _catalog = _load_catalog(_template_path())
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    _catalog = _load_catalog(TEMPLATE_FILE)
+
+
+def reload_templates(path=None):
     """Load the whole replacement before making it visible to OCR and scoring."""
     global _catalog
-    updated = _load_catalog(path)
+    updated = _load_catalog(_template_path() if path is None else path)
     changed = updated != _catalog
     _catalog = updated
     return changed

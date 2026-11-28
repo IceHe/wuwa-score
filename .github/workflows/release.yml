@@ -44,6 +44,9 @@ jobs:
           git archive --format=zip --prefix="${PACKAGE_NAME}/" \
             --output="${PACKAGE_NAME}.zip" HEAD -- \
             LICENSE.txt NOTICE.md README.md docs install.cmd main.py requirements.txt scripts start.cmd wuwa_score
+          mkdir "${PACKAGE_NAME}"
+          printf 'v%s\n' "$RELEASE_VERSION" > "${PACKAGE_NAME}/.release-version"
+          zip -q "${PACKAGE_NAME}.zip" "${PACKAGE_NAME}/.release-version"
 
       - name: Publish the release and attach the ZIP
         env:

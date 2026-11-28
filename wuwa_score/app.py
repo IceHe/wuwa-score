@@ -2,10 +2,8 @@
 
 from dataclasses import dataclass
 import logging
-import os
 from pathlib import Path
 import queue
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +13,7 @@ from tkinter import messagebox, ttk
 import webbrowser
 
 from .capture import GameWindow, capture_game, enable_dpi_awareness, foreground_game
+from .git_support import find_git
 from .overlay import ScoreOverlay
 from .recognition import Echo
 from .scoring import (
@@ -177,7 +176,8 @@ class ScoreWindow:
         self.template = template or default_template()
         self.template_specified = template is not None
         self.applied_template_label = self.template
-        self.template_update = None
+        self.update_job = None
+        self.program_updated = False
         self.analyzing = False
         self.prefer_gpu = threading.Event()
 
@@ -285,8 +285,11 @@ class ScoreWindow:
 
         actions = tk.Frame(content, background=BG)
         actions.grid(row=5, column=0, sticky="ew", pady=(8, 0))
+        self.program_button = ttk.Button(actions, text="更新程序", style="Score.TButton",
+                                         command=lambda: self.start_update("program"))
+        self.program_button.pack(side="left", padx=(0, 6))
         self.update_button = ttk.Button(actions, text="更新角色权重", style="Score.TButton",
-                                        command=self.start_template_update)
+                                        command=lambda: self.start_update("templates"))
         self.update_button.pack(side="left")
         self.update_status = tk.StringVar()
         tk.Label(actions, textvariable=self.update_status, bg=BG, fg=MUTED,
@@ -348,53 +351,76 @@ class ScoreWindow:
             self.gpu_button.state(["disabled"])
             self.gpu_status.set("GPU 不可用 · 使用 CPU")
 
-    def start_template_update(self):
-        if self.template_update is not None:
+    def start_update(self, target):
+        if self.update_job is not None or self.program_updated:
             return
-        if shutil.which("git") is None:
-            self.update_status.set("请先安装 Git")
-            return
+        title = "更新程序" if target == "program" else "更新角色权重"
+        install_git = find_git() is None
+        if install_git:
+            approved = messagebox.askyesno(
+                title,
+                "更新需要 Git。是否下载并安装便携版 Git？\n\n"
+                "Git 会安装在本项目目录内，下载约 40 MB，通常无需管理员权限。安装完成后会继续更新。",
+                parent=self.root,
+            )
+            if not approved:
+                self.update_status.set("已取消更新")
+                return
 
         output = None
         try:
             output = tempfile.TemporaryFile()
-            script = ROOT / "scripts" / "update_xwuid_echo_templates.py"
+            command = [sys.executable, "-m", "scripts.update_program", target]
+            if install_git:
+                command.append("--install-git")
             process = subprocess.Popen(
-                [sys.executable, str(script)], cwd=ROOT,
+                command, cwd=ROOT, stdin=subprocess.DEVNULL,
                 stdout=output, stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NO_WINDOW,
-                env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
             )
         except OSError as error:
             if output is not None:
                 output.close()
-            self.show_update_error(str(error))
+            self.show_update_error(title, str(error))
             return
 
-        self.template_update = process, output
+        self.update_job = process, output, target, title
+        self.program_button.state(["disabled"])
         self.update_button.state(["disabled"])
-        self.update_status.set("正在拉取和校验…")
+        self.update_status.set("正在安装 Git 并更新…" if install_git else "正在检查更新…")
 
-    def poll_template_update(self):
-        if self.template_update is None:
+    def poll_update(self):
+        if self.update_job is None:
             return
-        process, output = self.template_update
+        process, output, target, title = self.update_job
         code = process.poll()
         if code is None:
             return
 
-        self.template_update = None
-        self.update_button.state(["!disabled"])
+        self.update_job = None
         with output:
-            if code != 0:
-                output.seek(0)
-                details = output.read().decode("utf-8", errors="replace").strip()
-                self.show_update_error(details[-1000:] or f"更新脚本退出，错误码 {code}")
-                return
+            output.seek(0)
+            details = output.read().decode("utf-8", errors="replace").strip()
+        self.program_updated = code == 0 and target == "program" and details.endswith("PROGRAM_UPDATED")
+        if self.program_updated:
+            self.update_status.set("已更新 · 请重启")
+            messagebox.showinfo(title, "程序已更新。关闭窗口后，双击 start.cmd 重新启动即可生效。",
+                                parent=self.root)
+            return
+        self.program_button.state(["!disabled"])
+        self.update_button.state(["!disabled"])
+        if code != 0:
+            self.show_update_error(title, details[-1400:] or f"更新脚本退出，错误码 {code}")
+        elif target == "program":
+            self.update_status.set("程序已是最新")
+        else:
+            self.reload_updated_templates(title)
+
+    def reload_updated_templates(self, title):
         try:
             changed = reload_templates()
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-            self.show_update_error(f"无法加载权重文件。当前评分继续使用已加载的权重。\n\n{error}")
+            self.show_update_error(title, f"无法加载权重文件。当前评分继续使用已加载的权重。\n\n{error}")
             return
 
         choices = template_names()
@@ -406,9 +432,9 @@ class ScoreWindow:
         count = len(choices)
         self.update_status.set(f"已生效 · {count} 套" if changed else f"已是最新 · {count} 套")
 
-    def show_update_error(self, details):
+    def show_update_error(self, title, details):
         self.update_status.set("更新失败")
-        messagebox.showerror("更新角色权重", details, parent=self.root)
+        messagebox.showerror(title, details, parent=self.root)
 
     def poll(self):
         for _ in range(10):
@@ -425,7 +451,7 @@ class ScoreWindow:
             if update.echo is not None or update.clear:
                 self.echo = update.echo
                 self.render()
-        self.poll_template_update()
+        self.poll_update()
         self.refresh_overlay()
         self.root.after(60, self.poll)
 
@@ -485,6 +511,6 @@ def run(template):
     finally:
         stop.set()
         worker.join()
-        if window.template_update is not None:
-            _, output = window.template_update
+        if window.update_job is not None:
+            _, output, _, _ = window.update_job
             output.close()

@@ -161,12 +161,21 @@ def main(argv=None):
                         default=ROOT / "cache" / "xwuid-score-resources")
     parser.add_argument("--check", action="store_true", help="compare without writing the snapshot")
     parser.add_argument("--no-fetch", action="store_true", help="use an existing resource checkout")
+    parser.add_argument("--output", type=Path, default=SNAPSHOT, help="write to a local template override")
     args = parser.parse_args(argv)
     repo = args.resource_root.resolve()
     if not args.no_fetch:
         refresh_resources(repo)
     snapshot = read_resources(repo)
-    previous = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+    current_path = args.output if args.output.is_file() else SNAPSHOT
+    try:
+        previous = json.loads(current_path.read_text(encoding="utf-8"))
+        if not isinstance(previous, dict):
+            raise ValueError("Invalid template snapshot")
+    except (OSError, ValueError):
+        if current_path == SNAPSHOT:
+            raise
+        previous = {}
     changes = differences(previous, snapshot)
 
     count = sum(len(variants) for variants in snapshot["templates"].values())
@@ -177,7 +186,8 @@ def main(argv=None):
     if args.check:
         return 0
     if changed:
-        write_snapshot(SNAPSHOT, snapshot)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        write_snapshot(args.output, snapshot)
     print("Snapshot updated." if changed else "Snapshot already current.")
     return 0
 
