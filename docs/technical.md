@@ -27,6 +27,8 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 
 评分公式沿用 `ok-wuthering-waves`。装配角色匹配参考 `slim` 分支的声骸评分插件 0.3.13。识别到「共鸣者名称＋装配中」时按角色选择模板。同一角色有多套时选最后一套，从详情进入强化页时沿用这次匹配。未识别到装配角色时使用下拉框选定的模板。
 
+共鸣者声骸页会识别右侧选中头像，连续两帧确认后把角色用于从该页打开的已装配槽位。单件详情里的装配标记优先，背包和替换列表会清除槽位上下文。角色模型头部可辅助核对本次运行中已经确认过的角色。
+
 主词条按 +25 的数值计分。理论最高分保留已调谐词条及其档位，用尚未出现的词条类型按各自最高档得分补齐剩余位置。
 
 - **双暴概率**按剩余词条类型等概率、不重复抽取，计算五星声骸开满五条副词条后同时拥有暴击和暴击伤害的概率。 [库洛调谐概率公示](https://sdk-prod-cdn-aws.kurogame-service.com/pro/agreement/common/language_ko/product_info.pdf#page=3)
@@ -44,6 +46,8 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 ```
 
 如果本机已有上游资源检出，可以在命令末尾加 `--no-fetch <资源目录>`。直接运行模板脚本会更新仓库中的模板快照。通过窗口更新的权重保存在 `cache/live-templates.json`，启动时优先加载，也会立即刷新评分窗口。程序更新会保留此文件。
+
+头像匹配使用 XW-UID 资源仓库中 `resource/avatar/role_head_*.png` 的局部纹理特征。资源缓存更新后，可运行 `.venv/Scripts/python.exe scripts/build_echo_portrait_fingerprints.py` 重新生成匹配数据。文件内记录了来源提交号。
 
 ## 程序更新
 

@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 from onnxocr.onnx_paddleocr import ONNXPaddleOcr
 
 from .recognition import TextBox, clean, find_echo, find_equipped_names, missing_stat_lines, stat_region
+from .resonator import ResonatorTracker, selected_portrait
 
 
 OCR_OPTIONS = {"use_npu": False, "use_angle_cls": False, "det_limit_side_len": 1280}
@@ -155,6 +156,10 @@ class EchoReader:
         self.model = ONNXPaddleOcr(use_openvino=True, **OCR_OPTIONS)
         self.previous = {}
         self.equipped_names = ()
+        self.resonator = ResonatorTracker()
+
+    def reset_resonator(self):
+        self.resonator.reset()
 
     def use_model(self, model):
         self.model = model
@@ -162,6 +167,7 @@ class EchoReader:
 
     def read(self, image, *, prefer_tuning=True, reference=None):
         self.panel_seen = False
+        self.roster_seen = False
         image = image.convert("RGB")
         width, height = image.size
         if height > 1080:
@@ -172,6 +178,22 @@ class EchoReader:
         # on wider displays. Size their search areas from the 16:9 layout.
         layout_width = min(width, height * 16 / 9)
         right_edge = width - round(layout_width * 0.35)
+        portrait = selected_portrait(image)
+        if portrait is not None or self.resonator.role is not None:
+            header = self._left_header(image, layout_width)
+            if header.intersection({"背包", "声骸背包", "替换声骸", "声骸替换", "选择声骸"}):
+                self.reset_resonator()
+            if "声骸" in header:
+                top = round(height * 0.84)
+                actions = image.crop((0, top, round(layout_width * 0.35), round(height * 0.97)))
+                labels = {box.text for box in self._read_boxes("resonator-actions", actions, height,
+                                                              top=top, scale=max(1, 720 / height))}
+                if {"替换", "声骸推荐"} <= labels:
+                    self.resonator.observe(image, portrait)
+                    self.roster_seen = True
+                    self.equipped_names = ()
+                    return None
+
         for tuning in (prefer_tuning, not prefer_tuning):
             if tuning:
                 origin = 0
@@ -195,9 +217,20 @@ class EchoReader:
                 badge = image.crop((right_edge, badge_top, width, round(height * 0.96)))
                 boxes = self._read_boxes("equipped", badge, height, top=badge_top, scale=1.5)
                 self.equipped_names = find_equipped_names(boxes)
-            return replace(echo, equipped_names=self.equipped_names)
+                equipped = any(box.text in {"卸下", "卸下声骸"} for box in boxes)
+                context_role = self.resonator.open_slot(equipped)
+            else:
+                context_role = self.resonator.slot_role
+                self.resonator.missed = 0
+            return replace(echo, equipped_names=self.equipped_names, context_role_id=context_role)
         self.equipped_names = ()
+        self.resonator.missing()
         return None
+
+    def _left_header(self, image, layout_width):
+        header = image.crop((0, 0, round(layout_width * .32), round(image.height * .13)))
+        return {box.text for box in self._read_boxes("resonator-header", header, image.height,
+                                                     scale=max(1, 720 / image.height))}
 
     def _read_panel(self, panel, width, height, *, origin_x, tuning, reference=None):
         boxes = self._read_boxes(("panel", tuning), panel, height)

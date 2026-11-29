@@ -47,7 +47,7 @@ class GpuStatus:
 
 
 def _echo_values(echo):
-    return (echo.cost, echo.equipped_names,
+    return (echo.cost, echo.equipped_names, echo.context_role_id,
             tuple((row.stat_name, row.value) for row in echo.main_rows + echo.sub_rows))
 
 
@@ -72,6 +72,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
     missed = 0
     prefer_tuning = False
     retry_transition = False
+    last_game = None
 
     def publish(update):
         nonlocal previous
@@ -128,6 +129,10 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
                     reader.use_model(gpu_model)
                 # Load takes longer than one scan. Discard the pre-load frame.
                 continue
+            if last_game is not None and last_game.hwnd != game.hwnd:
+                reader.reset_resonator()
+                reader.equipped_names = ()
+            last_game = game
             if scored is not None:
                 if game != scored.game:
                     start_switch(game)
@@ -155,6 +160,13 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
             publish(Update("OCR 运行失败，错误详情见终端", clear=True))
             return
 
+        if reader.roster_seen is True:
+            scored = pending = None
+            missed = 0
+            retry_transition = prefer_tuning = False
+            publish(Update("请打开单个声骸的详情或强化页面", clear=True))
+            stop.wait(WATCH_INTERVAL)
+            continue
         if echo is not None and scored is not None:
             tuning = echo.anchors[0].left < 0.5
             if tuning != prefer_tuning:
@@ -185,10 +197,12 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
         latest = take_frame()
         if latest is None or latest[1] != game:
             reader.equipped_names = equipped_names
+            reader.reset_resonator()
             continue
         latest_signature = echo_panel_signature(latest[0], echo)
         if echo_identity_changed(signature, latest_signature):
             reader.equipped_names = equipped_names
+            reader.reset_resonator()
             start_switch(game)
             continue
         pixels_changed = echo_panel_changed(signature, latest_signature)
@@ -550,7 +564,7 @@ class ScoreWindow:
 
         echo = self.echo
         automatic = self.auto_match.get()
-        matched = echo.equipped_template if automatic else None
+        matched = echo.automatic_template if automatic else None
         template = matched or self.template
         self.applied_template_label = format_template_label(
             template, automatic=matched is not None, user_specified=self.template_specified or not automatic,

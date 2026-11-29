@@ -1,0 +1,91 @@
+import unittest
+from unittest.mock import Mock, patch
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from wuwa_score.ocr import EchoReader
+from wuwa_score.recognition import Echo, TextBox
+from wuwa_score.resonator import ResonatorTracker, portrait_fingerprints, selected_portrait
+
+
+def labels(*texts):
+    return [TextBox(text, .8, .91, .94, .012) for text in texts]
+
+
+def overview(selected):
+    pixels = np.zeros((768, 1366, 3), np.uint8)
+    textures = {role: texture for role, texture, _ in portrait_fingerprints()}
+    x = 1292
+    for y, role in ((435, "1511"), (528, "1308")):
+        cv2.circle(pixels, (x, y), 30, (180, 180, 180), 2)
+        cv2.circle(pixels, (x, y), 26, (128, 128, 128), -1)
+        texture = np.clip(128 + textures[role] * 3, 0, 255).astype(np.uint8)
+        pixels[y - 18:y + 18, x - 18:x + 18] = texture[:, :, None]
+        if role == selected:
+            for start, end in ((126, 166), (304, 345)):
+                cv2.ellipse(pixels, (x, y), (39, 39), 0, start, end, (220, 175, 75), 2)
+    return Image.fromarray(pixels)
+
+
+class TestResonator(unittest.TestCase):
+    def setUp(self):
+        with patch("wuwa_score.ocr.ONNXPaddleOcr"):
+            self.reader = EchoReader()
+        self.blank = Image.new("RGB", (1366, 768))
+        self.header = {"声骸"}
+        self.badge = labels("卸下")
+        self.reader._left_header = Mock(side_effect=lambda *_: self.header)
+        self.reader._read_boxes = Mock(side_effect=lambda key, *_args, **_kw: (
+            self.badge if key == "equipped" else labels("替换", "声骸推荐")
+        ))
+        self.reader._read_panel = Mock(side_effect=lambda *_args, tuning, **_kw: None if tuning else Echo(3, (), ()))
+
+    def select(self, role):
+        self.header = {"声骸"}
+        self.assertIsNone(self.reader.read(overview(role)))
+        self.assertTrue(self.reader.roster_seen)
+        self.header = set()
+
+    def test_character_switch_requires_two_observations(self):
+        self.select("1308")
+        self.select("1308")
+        self.assertEqual("丽贝卡-通用", self.reader.read(self.blank).automatic_template)
+
+        self.select("1511")
+        self.assertIsNone(self.reader.read(self.blank).automatic_template)
+        self.select("1511")
+        self.select("1511")
+        self.assertEqual("露西-通用", self.reader.read(self.blank).automatic_template)
+
+    def test_replacement_and_explicit_equipped_badge_take_precedence(self):
+        self.select("1308")
+        self.select("1308")
+        self.badge = labels("卸下", "露西装配中")
+        self.assertEqual("露西-通用", self.reader.read(self.blank).automatic_template)
+
+        self.header = {"替换声骸"}
+        self.badge = labels("卸下")
+        self.assertIsNone(self.reader.read(self.blank).automatic_template)
+
+    def test_slot_context_survives_a_short_transition_into_tuning(self):
+        self.select("1308")
+        self.select("1308")
+        self.reader.read(self.blank)
+        self.reader._read_panel.side_effect = None
+        self.reader._read_panel.return_value = None
+        self.assertIsNone(self.reader.read(self.blank))
+        self.reader._read_panel.return_value = Echo(3, (), ())
+        self.assertEqual("丽贝卡-通用", self.reader.read(self.blank).automatic_template)
+
+    def test_head_cannot_confirm_a_portrait_from_a_blank_model_area(self):
+        frame = overview("1308")
+        tracker = ResonatorTracker()
+        portrait = selected_portrait(frame)
+        for _ in range(3):
+            tracker.observe(frame, portrait)
+        self.assertEqual("1308", tracker.confirmed)
+        with patch("wuwa_score.resonator._portrait_scores", return_value=[(.52, "1308"), (.40, "1511")]):
+            tracker.observe(frame, portrait)
+        self.assertIsNone(tracker.confirmed)

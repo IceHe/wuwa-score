@@ -5,7 +5,7 @@ import re
 from statistics import median
 import unicodedata
 
-from .scoring import MAX_MAINSTAT_VALUES, SUBSTAT_TIERS, template_for_equipped_names
+from .scoring import MAX_MAINSTAT_VALUES, SUBSTAT_TIERS, template_for_equipped_names, template_for_role_id
 
 
 RIGHT_HEADINGS = ("声骸技能", "声骸技能对策技", "合鸣效果")
@@ -72,10 +72,15 @@ class Echo:
     anchors: tuple[StatAnchor, ...] = ()
     title: TextBox | None = None
     stat_end: float | None = None
+    context_role_id: str | None = None
 
     @property
     def equipped_template(self):
         return template_for_equipped_names(self.equipped_names)
+
+    @property
+    def automatic_template(self):
+        return self.equipped_template or template_for_role_id(self.context_role_id)
 
 
 def clean(text):
