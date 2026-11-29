@@ -15,14 +15,16 @@ import webbrowser
 from .capture import GameWindow, capture_game, enable_dpi_awareness, foreground_game
 from .git_support import find_git
 from .overlay import ScoreOverlay
+from .preferences import load_template_preferences, save_template_preferences
 from .recognition import Echo
 from .scoring import (
     calculate_echo_score, default_template, format_probability, format_template_label,
-    reload_templates, resolve_template_name, substat_tier_label, template_names,
+    reload_templates, substat_tier_label, template_names,
 )
 from .template_selector import TemplateSelector
 
 ROOT = Path(__file__).resolve().parents[1]
+TEMPLATE_PREFERENCES = ROOT / "cache" / "score-preferences.json"
 PROJECT_URL = "https://github.com/IceHe/wuwa-score"
 AUTHOR_URL = "https://space.bilibili.com/13378662"
 ANALYZING_ECHO = "正在分析新声骸…"
@@ -255,9 +257,12 @@ class ScoreWindow:
         self.echo = None
         self.game = None
         self.score = None
-        self.template = template or default_template()
-        self.template_specified = template is not None
-        self.applied_template_label = self.template
+        choices = template_names()
+        self.saved_template, automatic = load_template_preferences(TEMPLATE_PREFERENCES)
+        manual_template = template or self.saved_template
+        self.manual_template = manual_template if manual_template in choices else None
+        self.last_matched_template = None
+        self.applied_template_label = self.manual_template or default_template()
         self.update_job = None
         self.program_updated = False
         self.analyzing = False
@@ -304,13 +309,13 @@ class ScoreWindow:
             row=0, column=0, padx=(0, 6)
         )
         self.selector = TemplateSelector(
-            controls, template_names(), self.template, self.select_template, font=(FONT, 9)
+            controls, choices, self.applied_template_label, self.select_template, font=(FONT, 9)
         )
         self.selector.grid(row=0, column=1, sticky="ew")
-        self.auto_match = tk.BooleanVar(value=True)
+        self.auto_match = tk.BooleanVar(value=automatic)
         ttk.Checkbutton(
             controls, style="Score.TCheckbutton", text="自动", variable=self.auto_match,
-            command=self.render,
+            command=self.apply_template_preferences,
         ).grid(row=0, column=2, padx=(8, 0))
         self.topmost = tk.BooleanVar(value=False)
         ttk.Checkbutton(
@@ -417,8 +422,14 @@ class ScoreWindow:
         return value
 
     def select_template(self, name):
-        self.template = name
-        self.template_specified = True
+        self.manual_template = self.saved_template = name
+        self.apply_template_preferences()
+
+    def apply_template_preferences(self):
+        try:
+            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match.get())
+        except OSError:
+            logging.exception("Could not save scoring template preferences")
         self.render()
 
     def select_gpu(self):
@@ -510,10 +521,11 @@ class ScoreWindow:
             return
 
         choices = template_names()
-        resolved = resolve_template_name(self.template)
-        self.template_specified = self.template_specified and resolved == self.template
-        self.template = resolved
-        self.selector.replace_choices(choices, self.template)
+        if self.manual_template not in choices:
+            self.manual_template = self.saved_template if self.saved_template in choices else None
+        if self.last_matched_template not in choices:
+            self.last_matched_template = None
+        self.selector.replace_choices(choices, self.manual_template or default_template())
         self.render()
         count = len(choices)
         self.update_status.set(f"已生效 · {count} 套" if changed else f"已是最新 · {count} 套")
@@ -565,9 +577,13 @@ class ScoreWindow:
         echo = self.echo
         automatic = self.auto_match.get()
         matched = echo.automatic_template if automatic else None
-        template = matched or self.template
+        if matched is not None:
+            self.last_matched_template = matched
+        automatic_template = self.last_matched_template if automatic else None
+        template = automatic_template or self.manual_template or default_template()
         self.applied_template_label = format_template_label(
-            template, automatic=matched is not None, user_specified=self.template_specified or not automatic,
+            template, automatic=automatic_template is not None,
+            user_specified=self.manual_template is not None or not automatic,
         )
         score = calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows)
         self.score = score
