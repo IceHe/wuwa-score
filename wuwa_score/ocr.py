@@ -1,14 +1,14 @@
 """Standalone adapter for the PP-OCRv6 small models used by installed OKWW."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import logging
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from onnxocr.onnx_paddleocr import ONNXPaddleOcr
 
-from .recognition import TextBox, clean, find_echo, find_equipped_names, stat_region
+from .recognition import TextBox, clean, find_echo, find_equipped_names, missing_stat_lines, stat_region
 
 
 OCR_OPTIONS = {"use_npu": False, "use_angle_cls": False, "det_limit_side_len": 1280}
@@ -23,46 +23,131 @@ def load_gpu_model():
         return None
 
 
-def echo_panel_signature(image, echo):
-    """Sample high-contrast text near the recognized labels and values."""
-    width, height = image.size
+@dataclass(frozen=True, eq=False)
+class PanelSignature:
+    stats: tuple
+    title: tuple | None
+    card: tuple[float, float] | None
+
+
+def _stat_columns(width, height, echo):
     layout_width = min(width, height * 16 / 9)
     label_left = min(anchor.left for anchor in echo.anchors) * width
-    tuning = label_left < width / 2
-    value_right = layout_width * 0.37 if tuning else width - layout_width * 0.025
-    label_right = label_left + layout_width * 0.13
-    top = max(0.07, echo.anchors[0].center_y - 0.14) * height
-    bottom = min(0.83, echo.anchors[-1].center_y + 0.065) * height
-    regions = [
-        (label_left, top, label_right, bottom),
-        (value_right - layout_width * 0.11, (echo.anchors[0].center_y - 0.02) * height,
-         value_right, bottom),
-    ]
-    if not tuning:
-        regions.append((label_left, height * 0.85, label_right, height * 0.90))
+    fallback_right = layout_width * 0.37 if label_left < width / 2 else width - layout_width * 0.025
+    value_right = max((anchor.value_right * width for anchor in echo.anchors
+                       if anchor.value_right is not None), default=fallback_right)
+    label_right = max((anchor.label_right * width for anchor in echo.anchors
+                       if anchor.label_right is not None), default=label_left + layout_width * 0.10)
+    return (label_left, label_right + layout_width * 0.010,
+            value_right - layout_width * 0.052, min(width, value_right + layout_width * 0.012))
 
-    signatures = []
-    scale = 900 / height
-    for left, top, right, bottom in regions:
-        crop = image.crop((round(left), round(top), min(width, round(right)), round(bottom)))
-        size = (max(1, round(crop.width * scale)), max(1, round(crop.height * scale)))
-        pixels = np.asarray(crop.convert("L").resize(size, Image.Resampling.BILINEAR))
-        # Use bright strokes with local contrast, so changes to the blurred
-        # background and dark score overlays to the left do not trigger OCR.
-        contrast = pixels - cv2.erode(pixels, None)
-        signatures.append((pixels, (pixels >= 155) & (contrast >= 30)))
-    return signatures
+
+def _text_signature(image, region):
+    crop = image.crop(tuple(round(coordinate) for coordinate in region))
+    scale = 900 / image.height
+    size = (max(1, round(crop.width * scale)), max(1, round(crop.height * scale)))
+    pixels = np.asarray(crop.convert("L").resize(size, Image.Resampling.BILINEAR))
+    contrast = pixels - cv2.erode(pixels, None)
+    return pixels, (pixels >= 155) & (contrast >= 30)
+
+
+def _selected_card(image):
+    # The equipped/inventory list is at the left edge. Look for perpendicular
+    # gold strokes around a card, rather than the model in the middle.
+    width, height = image.size
+    panel = image.crop((0, round(height * 0.11),
+                        round(min(width, height * 16 / 9) * 0.46), round(height * 0.89)))
+    size = (round(panel.width * 450 / height), round(panel.height * 450 / height))
+    scaled = panel.convert("RGB").resize(size, Image.Resampling.BILINEAR)
+    hsv = cv2.cvtColor(np.asarray(scaled), cv2.COLOR_RGB2HSV)
+    gold = cv2.inRange(hsv, (13, 26, 177), (41, 220, 255))
+    horizontal = cv2.morphologyEx(gold, cv2.MORPH_OPEN, np.ones((1, 21), np.uint8))
+    vertical = cv2.morphologyEx(gold, cv2.MORPH_OPEN, np.ones((19, 1), np.uint8))
+    border = cv2.dilate(horizontal | vertical, np.ones((5, 5), np.uint8))
+    contours, _ = cv2.findContours(border, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cards = []
+    for contour in contours:
+        x, y, w, h = cv2.boundingRect(contour)
+        if 27 <= w <= 85 and 31 <= h <= 90:
+            top_bottom = np.r_[horizontal[y:y + 8, x:x + w], horizontal[y + h - 8:y + h, x:x + w]]
+            sides = np.c_[vertical[y:y + h, x:x + 8], vertical[y:y + h, x + w - 8:x + w]]
+            if np.any(top_bottom, axis=0).mean() >= 0.55 and np.any(sides, axis=1).mean() >= 0.55:
+                cards.append((x + w / 2, y + h / 2))
+    return cards[0] if len(cards) == 1 else None
+
+
+def echo_panel_signature(image, echo):
+    width, height = image.size
+    label_left, label_right, value_left, value_right = _stat_columns(width, height, echo)
+    layout_width = min(width, height * 16 / 9)
+    regions = []
+    for anchor in echo.anchors:
+        top = (anchor.center_y - 0.015) * height
+        bottom = (anchor.center_y + 0.015) * height
+        end = label_right if anchor.label_right is None else anchor.label_right * width + layout_width * 0.006
+        regions.extend(((anchor.left * width, top, end, bottom), (value_left, top, value_right, bottom)))
+    if len(echo.sub_rows) < 5:
+        # Leave room for a newly unlocked row below the last visible one.
+        top = (echo.anchors[-1].center_y + 0.015) * height
+        bottom = min(0.83, echo.anchors[-1].center_y + 0.065) * height
+        if bottom > top:
+            regions.extend(((label_left, top, label_left + layout_width * 0.09, bottom),
+                            (value_left, top, value_right, bottom)))
+    tuning = label_left < width / 2
+    if not tuning:
+        regions.append((label_left, height * 0.85, max(label_right, label_left + height * 0.22),
+                        height * 0.90))
+    title = None
+    if echo.title is not None:
+        box = echo.title
+        title = _text_signature(image, (box.x * width, box.y * height,
+                                        box.right * width, (box.y + box.height) * height))
+    return PanelSignature(tuple(_text_signature(image, region) for region in regions),
+                          title, None if tuning else _selected_card(image))
+
+
+def echo_identity_changed(before, after):
+    if before.card is not None and after.card is not None:
+        return max(abs(old - new) for old, new in zip(before.card, after.card)) >= 8
+    if before.title is None or after.title is None:
+        return False
+    old, old_text = before.title
+    new, new_text = after.title
+    if old.shape != new.shape:
+        return False
+    different = cv2.absdiff(old, new) >= 35
+    # A bright contour entering the crop adds edges. A changed title also
+    # removes a material part of the previous glyphs.
+    return (np.count_nonzero(different & old_text & ~new_text) >= 22
+            and np.count_nonzero(different & new_text & ~old_text) >= 22)
 
 
 def echo_panel_changed(before, after):
     # Check bands separately so a changed digit can outweigh a still panel.
     band = np.ones(10, dtype=np.int32)
-    for (old, old_text), (new, new_text) in zip(before, after):
+    for (old, old_text), (new, new_text) in zip(before.stats, after.stats):
         changed = (old_text | new_text) & (cv2.absdiff(old, new) >= 35)
         counts = np.count_nonzero(changed, axis=1)
         if np.convolve(counts, band, mode="valid").max() >= 22:
             return True
     return False
+
+
+def _mask_stat_columns(panel, width, height, origin, reference):
+    label_left, label_right, value_left, value_right = _stat_columns(width, height, reference)
+    margin = min(width, height * 16 / 9) * 0.013
+    top = round((reference.anchors[0].center_y - 0.025) * height)
+    bottom = round((reference.anchors[-1].center_y + 0.065) * height)
+    mask = panel.copy()
+    draw = ImageDraw.Draw(mask)
+    left = round(label_left - margin - origin)
+    middle = round(max(label_right, label_left + margin * 10) - origin)
+    numbers = round(value_left - origin)
+    right = round(value_right - origin)
+    for start, end in ((0, left), (middle, numbers), (right, panel.width)):
+        if start < end:
+            draw.rectangle((start, top, end - 1, bottom), fill="black")
+    return mask
 
 
 class EchoReader:
@@ -75,7 +160,8 @@ class EchoReader:
         self.model = model
         self.previous.clear()
 
-    def read(self, image, *, prefer_tuning=True):
+    def read(self, image, *, prefer_tuning=True, reference=None):
+        self.panel_seen = False
         image = image.convert("RGB")
         width, height = image.size
         if height > 1080:
@@ -93,7 +179,15 @@ class EchoReader:
             else:
                 origin = right_edge
                 panel = image.crop((right_edge, 0, width, round(height * 0.83)))
-            echo = self._read_panel(panel, width, height, origin_x=origin, tuning=tuning)
+            echo = None
+            if reference is not None and tuning == (reference.anchors[0].left < 0.5):
+                masked = _mask_stat_columns(panel, width, height, origin, reference)
+                echo = self._read_panel(masked, width, height, origin_x=origin, tuning=tuning,
+                                        reference=reference)
+            if echo is None or (reference is not None and len(echo.sub_rows) < len(reference.sub_rows)):
+                full = self._read_panel(panel, width, height, origin_x=origin, tuning=tuning)
+                if echo is None or (full is not None and len(full.sub_rows) > len(echo.sub_rows)):
+                    echo = full
             if echo is None:
                 continue
             if not tuning:
@@ -105,12 +199,30 @@ class EchoReader:
         self.equipped_names = ()
         return None
 
-    def _read_panel(self, panel, width, height, *, origin_x, tuning):
+    def _read_panel(self, panel, width, height, *, origin_x, tuning, reference=None):
         boxes = self._read_boxes(("panel", tuning), panel, height)
         region = stat_region(boxes, tuning=tuning)
         if region is None or region[1] <= region[0]:
             return None
+        self.panel_seen = True
         echo = find_echo(boxes, tuning=tuning, region=region)
+        if reference is not None and (echo is None or len(echo.sub_rows) < len(reference.sub_rows)):
+            suspect = missing_stat_lines(boxes, region, reference)
+            if 1 <= len(suspect) <= 2:
+                recovered = boxes
+                for index, anchor in suspect:
+                    start = max(0, round(height * (anchor.center_y - 0.017)))
+                    end = min(panel.height, round(height * (anchor.center_y + 0.017)))
+                    if end <= start:
+                        continue
+                    sample = panel.crop((0, start, panel.width, end))
+                    replacements = self._read_boxes(("stat-row", tuning, index), sample, height,
+                                                    top=start, scale=1.5)
+                    recovered = [box for box in recovered if not start <= box.center_y * height < end]
+                    recovered.extend(replacements)
+                reread = find_echo(recovered, tuning=tuning, region=region)
+                if reread is not None and (echo is None or len(reread.sub_rows) > len(echo.sub_rows)):
+                    echo = reread
         if echo is None or len(echo.sub_rows) < 5:
             # Re-read the rows at a larger scale when a separate box was lost.
             top, bottom = region
@@ -126,11 +238,15 @@ class EchoReader:
             return None
 
         # OCR uses the crop's x coordinates. The overlay uses the full client.
-        anchors = tuple(
-            replace(anchor, left=(origin_x + anchor.left * panel.width) / width)
-            for anchor in echo.anchors
-        )
-        return replace(echo, anchors=anchors)
+        def client_x(x):
+            return None if x is None else (origin_x + x * panel.width) / width
+
+        anchors = tuple(replace(anchor, left=client_x(anchor.left), label_right=client_x(anchor.label_right),
+                                value_right=client_x(anchor.value_right)) for anchor in echo.anchors)
+        title = echo.title
+        if title is not None:
+            title = replace(title, x=client_x(title.x), right=client_x(title.right))
+        return replace(echo, anchors=anchors, title=title)
 
     def _read_boxes(self, key, panel, height, *, top=0, scale=1.0):
         signature = (panel.size, height, top, panel.tobytes())

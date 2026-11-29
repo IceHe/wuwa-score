@@ -50,6 +50,15 @@ class TestEchoRecognition(unittest.TestCase):
         self.assertEqual(5, len(echo.sub_rows))
         self.assertEqual("共鸣技能", echo.sub_rows[-1].stat_name)
 
+    def test_rejects_a_below_max_value_that_has_no_substat_tier(self):
+        boxes = [box("8.3%", item.x, item.y, item.right) if item.text == "6.3%" else item
+                 for item in detail_boxes()]
+        self.assertIsNone(find_echo(boxes, tuning=False))
+
+    def test_numeric_column_beats_an_unrelated_number_farther_right(self):
+        boxes = detail_boxes() + [box("8.7%", .93, .317, .99)]
+        self.assertEqual(6.3, find_echo(boxes, tuning=False).sub_rows[1].value)
+
     def test_cost_three_with_countermeasure_skill_heading(self):
         for heading in ("声骸技能 对策技", "聲骸技能：對策技"):
             with self.subTest(heading=heading):
@@ -81,6 +90,17 @@ class TestEchoRecognition(unittest.TestCase):
         self.assertAlmostEqual(.414 + .013, echo.anchors[-1].center_y)
         self.assertEqual(("stats", False), reader._read_boxes.call_args.args[0])
         self.assertEqual(1.5, reader._read_boxes.call_args.kwargs["scale"])
+
+    def test_known_panel_retries_a_single_missing_row(self):
+        reader = EchoReader.__new__(EchoReader)
+        boxes = detail_boxes()
+        reference = find_echo(boxes, tuning=False)
+        reader._read_boxes = Mock(side_effect=[boxes[:-2], boxes[-2:]])
+        echo = reader._read_panel(Image.new("RGB", (560, 747)), 1600, 900,
+                                 origin_x=1040, tuning=False, reference=reference)
+        self.assertEqual(reference.sub_rows, echo.sub_rows)
+        self.assertEqual(("stat-row", False, 6), reader._read_boxes.call_args.args[0])
+        self.assertLess(reader._read_boxes.call_args.args[1].height, 40)
 
     def test_unrolled_echo_keeps_zero_substats(self):
         boxes = detail_boxes()[:6]

@@ -2,9 +2,10 @@
 
 from dataclasses import dataclass
 import re
+from statistics import median
 import unicodedata
 
-from .scoring import MAX_MAINSTAT_VALUES, MAX_SUBSTAT_VALUES, template_for_equipped_names
+from .scoring import MAX_MAINSTAT_VALUES, SUBSTAT_TIERS, template_for_equipped_names
 
 
 RIGHT_HEADINGS = ("声骸技能", "声骸技能对策技", "合鸣效果")
@@ -18,7 +19,7 @@ STAT_ALIASES = {
     "共鸣技能伤害加成": "共鸣技能",
     "共鸣解放伤害加成": "共鸣解放",
 }
-STAT_NAMES = set(MAX_SUBSTAT_VALUES).union(
+STAT_NAMES = set(SUBSTAT_TIERS).union(
     *(primary for primary, _ in MAX_MAINSTAT_VALUES.values())
 )
 STAT_LABEL_PREFIX = "+✦✧✶✷·•・●▪Xx×@"
@@ -58,6 +59,8 @@ class StatRow:
 class StatAnchor:
     left: float
     center_y: float
+    label_right: float | None = None
+    value_right: float | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,8 @@ class Echo:
     sub_rows: tuple[StatRow, ...]
     equipped_names: tuple[str, ...] = ()
     anchors: tuple[StatAnchor, ...] = ()
+    title: TextBox | None = None
+    stat_end: float | None = None
 
     @property
     def equipped_template(self):
@@ -134,11 +139,12 @@ def find_equipped_names(boxes):
 
 def _rows(boxes):
     values = [box for box in boxes if re.fullmatch(NUMBER, box.text)]
+    column = median(box.right for box in values) if values else None
     rows = []
     for box in sorted(boxes, key=lambda item: item.center_y):
         combined = INLINE_STAT.fullmatch(box.text)
         if combined and (row := _stat_row(*combined.groups())):
-            rows.append((box, row))
+            rows.append((box, row, None, box.right))
             continue
         if not _stat_name(box.text, False) and not _stat_name(box.text, True):
             continue
@@ -147,12 +153,15 @@ def _rows(boxes):
             if value.x >= box.right - 0.03 and _same_line(box, value)
         ]
         if matches:
-            value = max(matches, key=lambda item: item.right)
+            # The numbers in the panel share a right-aligned column. Prefer
+            # that column over a stray numeric box farther to the right.
+            value = min(matches, key=lambda item: (abs(item.right - column), -item.right))
             values.remove(value)
             row = _stat_row(box.text, value.text)
         else:
+            value = None
             row = None
-        rows.append((box, row))
+        rows.append((box, row, box.right, value.right if value is not None else None))
     return rows
 
 
@@ -199,29 +208,42 @@ def stat_region(boxes, *, tuning):
     return 0.17, 0.57 if tuning else min(box.y for box in markers)
 
 
+def missing_stat_lines(boxes, region, reference):
+    top, bottom = region
+    pairs = _rows([box for box in boxes if top <= box.center_y < bottom])
+    return [(index, anchor)
+            for index, anchor in enumerate(reference.anchors)
+            if not any(abs(box.center_y - anchor.center_y) < 0.016 and row is not None
+                       and (index < 2 or row.value in SUBSTAT_TIERS.get(row.stat_name, ()))
+                       for box, row, _, _ in pairs)]
+
+
 def find_echo(boxes, *, tuning, region=None):
     region = region or stat_region(boxes, tuning=tuning)
     if region is None:
         return None
     top, bottom = region
     pairs = _rows([box for box in boxes if top <= box.center_y < bottom])
-    if not 2 <= len(pairs) <= 7 or any(row is None for _, row in pairs):
+    if not 2 <= len(pairs) <= 7 or any(row is None for _, row, _, _ in pairs):
         return None
-    primary, fixed, *sub_rows = [row for _, row in pairs]
-    if any(row.stat_name not in MAX_SUBSTAT_VALUES for row in sub_rows):
+    primary, fixed, *sub_rows = [row for _, row, _, _ in pairs]
+    if any(row.value not in SUBSTAT_TIERS.get(row.stat_name, ()) for row in sub_rows):
         return None
     if len({row.stat_name for row in sub_rows}) != len(sub_rows):
         return None
-    if any(row.value > MAX_SUBSTAT_VALUES[row.stat_name] for row in sub_rows):
-        return None
     if len(pairs) > 2:
         # A missed line between two stat rows would inflate the potential score.
-        centers = [box.center_y for box, _ in pairs]
+        centers = [box.center_y for box, _, _, _ in pairs]
         if any(second - first > 0.065 for first, second in zip(centers, centers[1:])):
             return None
     cost_boxes = [box for box in boxes if box.center_y < pairs[0][0].center_y]
     cost = _infer_cost(cost_boxes, primary, fixed)
     if cost is None:
         return None
-    anchors = tuple(StatAnchor(float(box.x), float(box.center_y)) for box, _ in pairs)
-    return Echo(cost, (primary, fixed), tuple(sub_rows), anchors=anchors)
+    anchors = tuple(StatAnchor(box.x, box.center_y, label_right, value_right)
+                    for box, _, label_right, value_right in pairs)
+    title = next((box for box in sorted(cost_boxes, key=lambda item: item.y)
+                  if 0.09 <= box.center_y <= 0.17 and abs(box.x - anchors[0].left) <= 0.12
+                  and re.fullmatch(r"[\u3400-\u9fff]{2,16}", box.text)
+                  and box.text not in LEFT_HEADINGS + RIGHT_HEADINGS), None)
+    return Echo(cost, (primary, fixed), tuple(sub_rows), anchors=anchors, title=title, stat_end=bottom)

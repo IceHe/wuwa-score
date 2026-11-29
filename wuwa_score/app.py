@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT_URL = "https://github.com/IceHe/wuwa-score"
 AUTHOR_URL = "https://space.bilibili.com/13378662"
 ANALYZING_ECHO = "正在分析新声骸…"
+PARTIAL_ECHO = "部分词条暂未识别"
 WATCH_INTERVAL = 0.15
 SEARCH_INTERVAL = 0.5
 
@@ -45,6 +46,20 @@ class GpuStatus:
     active: bool = False
 
 
+def _echo_values(echo):
+    return (echo.cost, echo.equipped_names,
+            tuple((row.stat_name, row.value) for row in echo.main_rows + echo.sub_rows))
+
+
+def _missing_rows(candidate, reference):
+    if len(candidate.sub_rows) >= len(reference.sub_rows):
+        return False
+    # A shorter detail panel moves the skill heading upward. A row that
+    # disappeared inside the same span is usually a missed OCR line.
+    return (candidate.stat_end is None or reference.stat_end is None
+            or reference.stat_end - candidate.stat_end < 0.02)
+
+
 def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
     reader = None
     cpu_model = None
@@ -53,6 +68,8 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
     previous = None
     scored = None
     scored_signature = None
+    pending = None
+    missed = 0
     prefer_tuning = False
     retry_transition = False
 
@@ -72,6 +89,13 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
             publish(Update("等待鸣潮切到前台"))
         return frame
 
+    def start_switch(game):
+        nonlocal scored, pending, missed, retry_transition
+        scored = pending = None
+        missed = 0
+        retry_transition = True
+        publish(Update(ANALYZING_ECHO, clear=True, game=game, analyzing=True))
+
     if prefer_gpu is not None:
         try:
             from .ocr import load_gpu_model
@@ -90,13 +114,14 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
         frame = take_frame()
         if frame is None:
             retry_transition = False
+            pending = None
             stop.wait(SEARCH_INTERVAL)
             continue
         image, game = frame
         try:
             if reader is None:
                 publish(Update("正在加载 OCR 模型…"))
-                from .ocr import EchoReader, echo_panel_changed, echo_panel_signature
+                from .ocr import EchoReader, echo_identity_changed, echo_panel_changed, echo_panel_signature
                 reader = EchoReader()
                 cpu_model = reader.model
                 if gpu_active:
@@ -104,17 +129,19 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
                 # Load takes longer than one scan. Discard the pre-load frame.
                 continue
             if scored is not None:
-                if game == scored.game and not echo_panel_changed(
-                    scored_signature, echo_panel_signature(image, scored.echo),
-                ):
-                    publish(scored)
-                    stop.wait(WATCH_INTERVAL)
-                    continue
-                publish(Update(ANALYZING_ECHO, clear=True, game=game, analyzing=True))
-                scored = None
-                retry_transition = True
+                if game != scored.game:
+                    start_switch(game)
+                else:
+                    observed = echo_panel_signature(image, scored.echo)
+                    if echo_identity_changed(scored_signature, observed):
+                        start_switch(game)
+                    elif pending is None and not missed and not echo_panel_changed(scored_signature, observed):
+                        publish(scored)
+                        stop.wait(WATCH_INTERVAL)
+                        continue
             equipped_names = reader.equipped_names
-            echo = reader.read(image, prefer_tuning=prefer_tuning)
+            reference = scored.echo if scored is not None else None
+            echo = reader.read(image, prefer_tuning=prefer_tuning, reference=reference)
             signature = echo_panel_signature(image, echo) if echo is not None else None
         except Exception:
             if gpu_active and reader is not None:
@@ -128,7 +155,21 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
             publish(Update("OCR 运行失败，错误详情见终端", clear=True))
             return
 
-        if echo is None:
+        if echo is not None and scored is not None:
+            tuning = echo.anchors[0].left < 0.5
+            if tuning != prefer_tuning:
+                start_switch(game)
+        if echo is None or (scored is not None and _missing_rows(echo, scored.echo)):
+            pending = None
+            if scored is not None:
+                missed += 1
+                if missed < 2 or reader.panel_seen:
+                    reader.equipped_names = equipped_names
+                    if missed >= 2:
+                        publish(Update(PARTIAL_ECHO, clear=True, game=game, analyzing=True))
+                    stop.wait(WATCH_INTERVAL)
+                    continue
+                scored = None
             if retry_transition:
                 # Keep the equipped character across a brief transition into tuning.
                 reader.equipped_names = equipped_names
@@ -146,14 +187,40 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
             reader.equipped_names = equipped_names
             continue
         latest_signature = echo_panel_signature(latest[0], echo)
-        if echo_panel_changed(signature, latest_signature):
+        if echo_identity_changed(signature, latest_signature):
             reader.equipped_names = equipped_names
-            publish(Update(ANALYZING_ECHO, clear=True, game=game, analyzing=True))
-            retry_transition = True
+            start_switch(game)
             continue
+        pixels_changed = echo_panel_changed(signature, latest_signature)
+        values = _echo_values(echo)
+        if scored is not None and values == _echo_values(scored.echo):
+            # Geometry and pixels may jitter while the stat values stay equal.
+            # Keep the displayed result and compare from the frame OCR used
+            # when a newer frame might already show different values.
+            if any(abs(old.left - new.left) > 0.012 or abs(old.center_y - new.center_y) > 0.012
+                   for old, new in zip(scored.echo.anchors, echo.anchors)):
+                scored = Update("已识别当前声骸", echo, game=game)
+            scored_signature = echo_panel_signature(image if pixels_changed else latest[0], scored.echo)
+            pending = None
+            missed = 0
+            publish(scored)
+            stop.wait(WATCH_INTERVAL)
+            continue
+        if scored is not None or pixels_changed:
+            if pending is None or pending[0] != values or echo_identity_changed(pending[1], signature):
+                pending = values, signature
+                reader.equipped_names = equipped_names
+                if scored is not None:
+                    missed += 1
+                    if missed >= 2:
+                        publish(Update(PARTIAL_ECHO, clear=True, game=game, analyzing=True))
+                stop.wait(WATCH_INTERVAL)
+                continue
         scored = Update("已识别当前声骸", echo, game=game)
-        scored_signature = latest_signature
+        scored_signature = signature if pixels_changed else latest_signature
         prefer_tuning = echo.anchors[0].left < 0.5
+        pending = None
+        missed = 0
         retry_transition = False
         publish(scored)
         stop.wait(WATCH_INTERVAL)
@@ -464,7 +531,7 @@ class ScoreWindow:
         if not self.overlay_enabled.get() or self.game is None or foreground_game() != self.game:
             self.overlay.hide()
         elif self.analyzing:
-            self.overlay.show(self.game, status=ANALYZING_ECHO)
+            self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
             self.overlay.show(self.game, self.echo, self.score, self.applied_template_label)
         else:

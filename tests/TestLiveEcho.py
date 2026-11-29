@@ -1,3 +1,4 @@
+from dataclasses import replace
 import queue
 import threading
 import unittest
@@ -5,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw, ImageEnhance
 
-from wuwa_score.app import ANALYZING_ECHO, GpuStatus, scan_live
+from wuwa_score.app import ANALYZING_ECHO, GpuStatus, PARTIAL_ECHO, scan_live
 from wuwa_score.capture import GameWindow
 from wuwa_score.ocr import echo_panel_changed, echo_panel_signature
 from wuwa_score.recognition import Echo, StatAnchor, StatRow
@@ -14,11 +15,13 @@ from wuwa_score.recognition import Echo, StatAnchor, StatRow
 GAME = GameWindow(1, (0, 0, 1600, 900))
 
 
-def sample(value):
+def sample(value, *, card=None):
     image = Image.new("RGB", (1600, 900), "#202838")
     outline = ImageDraw.Draw(image)
     x = 1490 + value
     outline.rectangle((x, 199, x + 5, 212), fill="#eee5d9")
+    if card is not None:
+        outline.rectangle((card, 130, card + 100, 254), outline="#f4dd8a", width=4)
     echo = Echo(
         3, (StatRow("攻击%", value, str(value)), StatRow("攻击", 100, "100")), (),
         anchors=(StatAnchor(0.8, 0.23), StatAnchor(0.8, 0.265)),
@@ -36,14 +39,24 @@ class TestLiveEcho(unittest.TestCase):
         self.assertFalse(echo_panel_changed(before, echo_panel_signature(decorated, echo)))
         self.assertTrue(echo_panel_changed(before, echo_panel_signature(second, echo)))
 
+    def test_bright_motion_between_columns_does_not_invalidate_the_panel(self):
+        first, echo = sample(10, card=170)
+        echo = replace(echo, anchors=(StatAnchor(0.8, 0.23, 0.86, 0.96),
+                                      StatAnchor(0.8, 0.265, 0.86, 0.96)))
+        motion = first.copy()
+        ImageDraw.Draw(motion).rectangle((1410, 199, 1435, 212), fill="#eeeeee")
+        self.assertFalse(echo_panel_changed(echo_panel_signature(first, echo),
+                                            echo_panel_signature(motion, echo)))
+
     def test_switch_clears_previous_score_and_discards_an_overtaken_result(self):
-        first, second, third = (sample(value) for value in (10, 14, 19))
+        first, second, third = (sample(value, card=card)
+                                for value, card in ((10, 170), (14, 286), (19, 402)))
         frames = [first, first, first, first, second, third, third, third]
         updates = queue.SimpleQueue()
         stop = Mock(is_set=lambda: not frames)
         reader = Mock(equipped_names=())
 
-        def read(image, *, prefer_tuning):
+        def read(image, *, prefer_tuning, reference):
             echo = next(echo for pixels, echo in (first, second, third) if pixels is image)
             if image is second[0]:
                 self.assertIn("OCR", updates.get_nowait().status)
@@ -74,7 +87,7 @@ class TestLiveEcho(unittest.TestCase):
         stop = Mock(is_set=lambda: not frames)
         reader = Mock(equipped_names=())
 
-        def read(image, *, prefer_tuning):
+        def read(image, *, prefer_tuning, reference):
             if image is details:
                 reader.equipped_names = names
                 return echo
@@ -92,6 +105,42 @@ class TestLiveEcho(unittest.TestCase):
         seen = [updates.get_nowait() for _ in range(4)]
         self.assertEqual(seen[2].status, ANALYZING_ECHO)
         self.assertEqual(seen[3].echo.equipped_names, names)
+        self.assertTrue(updates.empty())
+
+    def test_one_bad_read_keeps_score_and_a_changed_value_requires_confirmation(self):
+        first, original = sample(10, card=170)
+        second, changed = sample(14, card=170)
+        frames = [first, first, first, second, second, first, first, second, second, second, second]
+        updates = queue.SimpleQueue()
+        stop = Mock(is_set=lambda: not frames)
+        reader = Mock(equipped_names=(), panel_seen=True)
+        reader.read.side_effect = [original, changed, original, changed, changed]
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(updates, stop, capture=lambda: (frames.pop(0), GAME))
+
+        self.assertIn("OCR", updates.get_nowait().status)
+        self.assertEqual(updates.get_nowait().echo, original)
+        self.assertEqual(updates.get_nowait().echo, changed)
+        self.assertTrue(updates.empty())
+        self.assertEqual(reader.read.call_count, 5)
+
+    def test_sustained_occlusion_hides_unconfirmed_score_until_recovery(self):
+        frame, echo = sample(10, card=170)
+        covered, _ = sample(14, card=170)
+        frames = [frame, frame, frame, covered, covered, frame, frame]
+        updates = queue.SimpleQueue()
+        stop = Mock(is_set=lambda: not frames)
+        reader = Mock(equipped_names=(), panel_seen=True)
+        reader.read.side_effect = [echo, None, None, echo]
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(updates, stop, capture=lambda: (frames.pop(0), GAME))
+
+        self.assertIn("OCR", updates.get_nowait().status)
+        self.assertEqual(updates.get_nowait().echo, echo)
+        stale = updates.get_nowait()
+        self.assertEqual(stale.status, PARTIAL_ECHO)
+        self.assertTrue(stale.clear)
+        self.assertEqual(updates.get_nowait().echo, echo)
         self.assertTrue(updates.empty())
 
     def test_gpu_error_disables_gpu_and_retries_the_frame_on_cpu(self):
