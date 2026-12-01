@@ -94,6 +94,7 @@ def read_resources(repo):
     """Read the scoring files tracked at HEAD, including all variant templates."""
     require_clean(repo)
     commit = git(repo, "rev-parse", "HEAD")
+    commit_timestamp = int(git(repo, "show", "-s", "--format=%ct", commit))
     paths = git(repo, "ls-tree", "-rz", "--name-only", commit, "--", RESOURCE_PATH)
     templates, conditions = {}, {}
     for relative in paths.split("\0"):
@@ -125,7 +126,7 @@ def read_resources(repo):
         for character, variants in sorted(templates.items())
     }
     return {
-        "source": {"repository": SOURCE_REPOSITORY, "commit": commit},
+        "source": {"repository": SOURCE_REPOSITORY, "commit": commit, "commit_timestamp": commit_timestamp},
         "templates": templates,
         "conditions": dict(sorted(conditions.items())),
     }
@@ -159,7 +160,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("resource_root", nargs="?", type=Path,
                         default=ROOT / "cache" / "xwuid-score-resources")
-    parser.add_argument("--check", action="store_true", help="compare without writing the snapshot")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--check", action="store_true", help="compare without writing the snapshot")
+    checks.add_argument("--verify-current", action="store_true", help="fail if the snapshot needs updating")
     parser.add_argument("--no-fetch", action="store_true", help="use an existing resource checkout")
     parser.add_argument("--output", type=Path, default=SNAPSHOT, help="write to a local template override")
     args = parser.parse_args(argv)
@@ -182,9 +185,16 @@ def main(argv=None):
     print(f"XW-UID resources: {snapshot['source']['commit']}; {count} templates")
     print(json.dumps(changes, ensure_ascii=False, indent=2))
     # Image-only upstream commits do not change the scoring snapshot.
-    changed = "source" not in previous or any(changes.values())
+    source = previous.get("source")
+    timestamp = source.get("commit_timestamp") if isinstance(source, dict) else None
+    changed = any(changes.values()) or type(timestamp) is not int or timestamp <= 0
     if args.check:
         return 0
+    if args.verify_current:
+        if changed:
+            print("Refresh the bundled snapshot by running scripts/update_xwuid_echo_templates.py.",
+                  file=sys.stderr)
+        return int(changed)
     if changed:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         write_snapshot(args.output, snapshot)

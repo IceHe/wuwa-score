@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -39,43 +39,76 @@ class TestTemplateUpdate(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8-sig")
                 tracked.append(relative)
-            with patch.object(updater, "git", side_effect=["", "a" * 40, "\0".join(tracked)]):
+            with patch.object(updater, "git", side_effect=["", "a" * 40, "1795885036", "\0".join(tracked)]):
                 snapshot = updater.read_resources(repo)
 
         self.assertEqual("a" * 40, snapshot["source"]["commit"])
+        self.assertEqual(1795885036, snapshot["source"]["commit_timestamp"])
         self.assertEqual(["default", "试验"], list(snapshot["templates"]["1001"]))
         self.assertEqual(template("示例-试验"), snapshot["templates"]["1001"]["试验"])
         self.assertEqual({"1001": conditions}, snapshot["conditions"])
 
     def test_check_preserves_snapshot_and_unrelated_source_commit_is_ignored(self):
         previous = {
-            "source": {"commit": "a" * 40},
+            "source": {"commit": "a" * 40, "commit_timestamp": 100},
             "templates": {"default": {"default": template("角色-通用")}},
             "conditions": {},
         }
         latest = {
-            "source": {"commit": "b" * 40},
+            "source": {"commit": "b" * 40, "commit_timestamp": 200},
             "templates": {**previous["templates"], "1001": {"default": template("示例-通用")}},
             "conditions": {},
         }
         with tempfile.TemporaryDirectory() as directory:
             snapshot = Path(directory) / "templates.json"
             updater.write_snapshot(snapshot, previous)
-            with patch.object(updater, "SNAPSHOT", snapshot), redirect_stdout(io.StringIO()) as output:
+            with (patch.object(updater, "SNAPSHOT", snapshot),
+                  redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO())):
                 with patch.object(updater, "read_resources", return_value=latest):
                     updater.main(["--check", "--no-fetch"])
+                    self.assertEqual(1, updater.main(["--verify-current", "--no-fetch"]))
                     self.assertEqual(previous, json.loads(snapshot.read_text(encoding="utf-8")))
                     self.assertIn("示例-通用", output.getvalue())
                     updater.main(["--no-fetch"])
                     self.assertEqual(latest, json.loads(snapshot.read_text(encoding="utf-8")))
-                next_commit = {**latest, "source": {"commit": "c" * 40}}
+                next_commit = {**latest, "source": {"commit": "c" * 40, "commit_timestamp": 300}}
                 with patch.object(updater, "read_resources", return_value=next_commit):
+                    self.assertEqual(0, updater.main(["--verify-current", "--no-fetch"]))
                     updater.main(["--no-fetch"])
                     self.assertEqual(latest, json.loads(snapshot.read_text(encoding="utf-8")))
 
     def test_rejects_zero_score_maximum(self):
         with self.assertRaisesRegex(ValueError, "score_max"):
             updater.read_template({**template("示例-通用"), "score_max": [50, 0, 52]}, "calc.json")
+
+    def test_bundled_update_beats_older_cache_but_newer_cache_can_hot_reload(self):
+        bundled = {
+            "source": {"commit_timestamp": 200},
+            "templates": {
+                "default": {"default": template("角色-通用")},
+                "1512": {"default": template("莉莉-通用")},
+            },
+        }
+        old_templates = {"default": bundled["templates"]["default"]}
+        with tempfile.TemporaryDirectory() as directory:
+            bundled_path = Path(directory) / "templates.json"
+            cached_path = Path(directory) / "live-templates.json"
+            updater.write_snapshot(bundled_path, bundled)
+            with (patch.object(scoring, "TEMPLATE_FILE", bundled_path),
+                  patch.object(scoring, "LOCAL_TEMPLATE_FILE", cached_path),
+                  patch.object(scoring, "_catalog", scoring._catalog)):
+                for source in ({"commit": "a" * 40}, {"commit_timestamp": 100}, {"commit_timestamp": 200}):
+                    updater.write_snapshot(cached_path, {"source": source, "templates": old_templates})
+                    scoring.reload_templates()
+                    self.assertIn("莉莉-通用", scoring.template_names())
+
+                newer = {
+                    "source": {"commit_timestamp": 300},
+                    "templates": {**bundled["templates"], "1001": {"default": template("示例-通用")}},
+                }
+                updater.write_snapshot(cached_path, newer)
+                self.assertTrue(scoring.reload_templates())
+                self.assertIn("示例-通用", scoring.template_names())
 
     def test_reloads_weights_and_rematches_an_already_recognized_echo(self):
         badge = TextBox("示例装配中", .4, .85, .6, .03)

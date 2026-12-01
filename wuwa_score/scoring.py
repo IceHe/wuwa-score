@@ -7,7 +7,7 @@ on 2026-11-22. See LICENSE.txt.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import combinations
 import json
 import math
@@ -130,6 +130,7 @@ class TemplateCatalog:
     options: dict[str, tuple[str, str, dict]]
     equipped: dict[str, str]
     default: str
+    source_timestamp: int = field(compare=False)
 
     def resolve(self, name):
         if name in self.options:
@@ -141,7 +142,10 @@ class TemplateCatalog:
 
 def _load_catalog(path):
     with path.open(encoding="utf-8") as snapshot:
-        templates = json.load(snapshot)["templates"]
+        data = json.load(snapshot)
+    templates = data["templates"]
+    source = data.get("source")
+    timestamp = source.get("commit_timestamp") if isinstance(source, dict) else None
     options = _build_template_options(templates)
     default = templates["default"]["default"]["name"]
     # Match the OKWW plugin's choice of the last variant for each character.
@@ -150,15 +154,20 @@ def _load_catalog(path):
         for label in options
         if label != default and "-" in label
     }
-    return TemplateCatalog(options, equipped, default)
+    return TemplateCatalog(options, equipped, default, timestamp if type(timestamp) is int else 0)
 
 
-def _template_path():
-    return LOCAL_TEMPLATE_FILE if LOCAL_TEMPLATE_FILE.is_file() else TEMPLATE_FILE
+def _load_current_catalog():
+    bundled = _load_catalog(TEMPLATE_FILE)
+    if LOCAL_TEMPLATE_FILE.is_file():
+        cached = _load_catalog(LOCAL_TEMPLATE_FILE)
+        if cached.source_timestamp > bundled.source_timestamp:
+            return cached
+    return bundled
 
 
 try:
-    _catalog = _load_catalog(_template_path())
+    _catalog = _load_current_catalog()
 except (OSError, ValueError, KeyError, TypeError, AttributeError):
     _catalog = _load_catalog(TEMPLATE_FILE)
 
@@ -166,7 +175,7 @@ except (OSError, ValueError, KeyError, TypeError, AttributeError):
 def reload_templates(path=None):
     """Load the whole replacement before making it visible to OCR and scoring."""
     global _catalog
-    updated = _load_catalog(_template_path() if path is None else path)
+    updated = _load_current_catalog() if path is None else _load_catalog(path)
     changed = updated != _catalog
     _catalog = updated
     return changed

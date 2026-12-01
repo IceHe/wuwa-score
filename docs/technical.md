@@ -38,7 +38,7 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 
 ## 模板维护
 
-更新脚本从 XutheringWavesUID-Resources 的 `main` 分支读取全量角色和各形态的权重及条件，资源缓存位于 `cache\xwuid-score-resources`。生成的 `wuwa_score/templates.json` 记录上游提交号。 [上游资源仓库](https://cnb.cool/loping151/XutheringWavesUID-Resources) · [模板快照](../wuwa_score/templates.json)
+更新脚本从 XutheringWavesUID-Resources 的 `main` 分支读取全量角色和各形态的权重及条件，资源缓存位于 `cache\xwuid-score-resources`。生成的 `wuwa_score/templates.json` 记录上游提交号和提交时间。 [上游资源仓库](https://cnb.cool/loping151/XutheringWavesUID-Resources) · [模板快照](../wuwa_score/templates.json)
 
 在项目目录运行以下命令。第一条查看新增、更新和移除的模板，第二条生成新的模板快照。
 
@@ -47,7 +47,7 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 .\.venv\Scripts\python.exe scripts\update_xwuid_echo_templates.py
 ```
 
-如果本机已有上游资源检出，可以在命令末尾加 `--no-fetch <资源目录>`。直接运行模板脚本会更新仓库中的模板快照。通过窗口更新的权重保存在 `cache/live-templates.json`，启动时优先加载，也会立即刷新评分窗口。程序更新会保留此文件。
+如果本机已有上游资源检出，可以在命令末尾加 `--no-fetch <资源目录>`。直接运行模板脚本会更新仓库中的模板快照。通过窗口更新的权重保存在 `cache/live-templates.json`，也会立即刷新评分窗口。程序更新会保留此文件。当缓存的上游提交时间晚于内置快照时使用缓存，否则使用内置快照。旧版缓存可通过「更新角色权重」补齐提交时间。
 
 头像匹配使用 XW-UID 资源仓库中 `resource/avatar/role_head_*.png` 的局部纹理特征。资源缓存更新后，可运行 `.venv/Scripts/python.exe scripts/build_echo_portrait_fingerprints.py` 重新生成匹配数据。文件内记录了来源提交号。
 
@@ -73,5 +73,7 @@ gh workflow run release.yml --ref main
 ```
 
 工作流在开始时按北京时间生成日历版本号，月份和日期补零。当天首版只用日期，例如 `2026.11.26`。同日后续版本从 `.1` 开始，在已有标签的最大序号上加一。旧格式的 `.0` 标签同样计为当天首版。次日首版只用新日期，例如 `2026.11.27`。每次只执行一个发布任务，避免取到相同的版本号。
+
+打包前，工作流会校验内置权重和条件是否与上游一致。如果有差异，先运行模板更新脚本，提交并推送生成的快照，再重新启动发布。
 
 工作流为所选提交创建标签（如 `v2026.11.26`），并在 Release 的「Assets」下附上 `wuwa-score-v2026.11.26-windows-x64.zip`。推送代码或标签均不会触发发布。目标电脑解压后仍需运行 `install.cmd` 联网安装依赖。

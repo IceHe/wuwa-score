@@ -18,6 +18,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Verify bundled Echo scoring templates
+        run: python3 scripts/update_xwuid_echo_templates.py --verify-current
+
       - name: Generate the release version
         shell: bash
         run: |
