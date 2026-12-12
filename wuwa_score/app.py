@@ -13,6 +13,7 @@ from tkinter import messagebox, ttk
 import webbrowser
 
 from .capture import GameWindow, capture_game, enable_dpi_awareness, foreground_game
+from .convene import ConveneReader, Pulls
 from .git_support import find_git
 from .overlay import ScoreOverlay
 from .preferences import load_template_preferences, save_template_preferences
@@ -40,6 +41,7 @@ class Update:
     clear: bool = False
     game: GameWindow | None = None
     analyzing: bool = False
+    pulls: Pulls | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
     prefer_tuning = False
     retry_transition = False
     last_game = None
+    convene = ConveneReader()
 
     def publish(update):
         nonlocal previous
@@ -132,9 +135,20 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
                 # Load takes longer than one scan. Discard the pre-load frame.
                 continue
             if last_game is not None and last_game.hwnd != game.hwnd:
+                convene.reset()
                 reader.reset_resonator()
                 reader.equipped_names = ()
             last_game = game
+            pulls = convene.read(image, reader.model)
+            if pulls is not None:
+                scored = pending = None
+                missed = 0
+                retry_transition = prefer_tuning = False
+                reader.reset_resonator()
+                reader.equipped_names = ()
+                publish(Update("唤取 · 抽数统计", clear=True, game=game, pulls=pulls))
+                stop.wait(WATCH_INTERVAL)
+                continue
             if scored is not None:
                 if game != scored.game:
                     start_switch(game)
@@ -166,7 +180,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
             scored = pending = None
             missed = 0
             retry_transition = prefer_tuning = False
-            publish(Update("请打开单个声骸的详情或强化页面", clear=True))
+            publish(Update("请打开声骸详情、强化或唤取页面", clear=True))
             stop.wait(WATCH_INTERVAL)
             continue
         if echo is not None and scored is not None:
@@ -190,7 +204,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
                 retry_transition = False
                 stop.wait(WATCH_INTERVAL)
                 continue
-            publish(Update("请打开单个声骸的详情或强化页面", clear=True))
+            publish(Update("请打开声骸详情、强化或唤取页面", clear=True))
             stop.wait(SEARCH_INTERVAL)
             continue
 
@@ -255,6 +269,7 @@ class ScoreWindow:
         self.root = root
         self.updates = updates
         self.echo = None
+        self.pulls = None
         self.game = None
         self.score = None
         choices = template_names()
@@ -268,7 +283,7 @@ class ScoreWindow:
         self.analyzing = False
         self.prefer_gpu = threading.Event()
 
-        root.title("wuwa-score · 声骸评分")
+        root.title("wuwa-score · 声骸评分与抽数统计")
         root.configure(background=BG)
         # Start between the two game panels so the window does not cover
         # the stats it needs to capture on a typical single-display setup.
@@ -358,6 +373,8 @@ class ScoreWindow:
                              anchor="w" if column == "stat" else "center")
         self.rows.tag_configure("main", foreground=ACCENT)
         self.rows.grid(row=3, column=0, sticky="nsew")
+        self.pull_panel = tk.Label(content, bg=PANEL, fg=ACCENT, font=(FONT, 11, "bold"),
+                                   justify="left", anchor="center")
         footer = tk.Frame(content, background=BG)
         footer.grid(row=4, column=0, sticky="ew", pady=(5, 0))
         footer.columnconfigure(0, weight=1)
@@ -366,7 +383,7 @@ class ScoreWindow:
                  anchor="w").grid(row=0, column=0, sticky="ew")
         self.overlay_enabled = tk.BooleanVar(value=True)
         ttk.Checkbutton(
-            footer, style="Score.TCheckbutton", text="画面内评分", variable=self.overlay_enabled,
+            footer, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
             command=self.refresh_overlay,
         ).grid(row=0, column=1, padx=(8, 0))
 
@@ -548,6 +565,7 @@ class ScoreWindow:
             self.analyzing = update.analyzing
             if update.echo is not None or update.clear:
                 self.echo = update.echo
+                self.pulls = update.pulls
                 self.render()
         self.poll_update()
         self.refresh_overlay()
@@ -556,6 +574,8 @@ class ScoreWindow:
     def refresh_overlay(self):
         if not self.overlay_enabled.get() or self.game is None or foreground_game() != self.game:
             self.overlay.hide()
+        elif self.pulls is not None:
+            self.overlay.show(self.game, status="\n".join(self.pulls.lines()))
         elif self.analyzing:
             self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
@@ -564,6 +584,14 @@ class ScoreWindow:
             self.overlay.hide()
 
     def render(self):
+        if self.pulls is not None:
+            self.score = None
+            self.cost.set("")
+            self.pull_panel.configure(text="\n\n".join(self.pulls.lines()))
+            self.pull_panel.grid(row=2, column=0, rowspan=2, sticky="nsew")
+            self.pull_panel.lift()
+            return
+        self.pull_panel.grid_remove()
         self.rows.delete(*self.rows.get_children())
         if self.echo is None:
             self.score = None

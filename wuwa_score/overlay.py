@@ -96,7 +96,9 @@ class ScoreOverlay:
         padding = max(4, round(size * 0.33))
         line_height = self.text_font.metrics("linespace")
         if status is not None:
-            self._paint_summary(width, height, ((status, MAIN_COLOR),), line_height, padding)
+            summary = [(line, MAIN_COLOR if index == 0 else WHITE)
+                       for index, line in enumerate(status.splitlines())]
+            self._paint_summary(width, height, summary, line_height, padding)
             return
         badge_half = (line_height + 2) // 2
         score_width = self.text_font.measure("00.00")
