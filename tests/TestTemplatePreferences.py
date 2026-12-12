@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from wuwa_score import app
-from wuwa_score.recognition import Echo, StatRow
+from wuwa_score.recognition import Echo, StatAnchor, StatRow
 from wuwa_score.scoring import calculate_echo_score, default_template
 
 
@@ -51,6 +51,54 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertEqual("露西-通用（自动匹配）", window.applied_template_label)
             self.assertFalse(self.path.exists())
+
+    def test_grades_and_boundaries(self):
+        for points, expected in [(45, "SSS"), (44.99, "SS"), (42, "SS"), (40, "S"),
+                                 (35, "A"), (30, "B"), (29.99, "C")]:
+            self.assertEqual(app.score_grade(points)[0], expected)
+        for invalid in ([40, 40, 30, 20, 10], [51, 42, 40, 30, 10], [45, 42, 40, 35, 0]):
+            with self.assertRaises(ValueError):
+                app.parse_limits(invalid)
+
+    def test_grade_dialog_and_mode_survive_restart(self):
+        with score_window() as window:
+            self.assertEqual(window.overlay_mode.get(), "详细")
+            window.overlay_mode.set("标准")
+            window.edit_grades()
+            dialog = window.root.grab_current()
+            entry = dialog.grid_slaves(row=1, column=1)[0]
+            entry.delete(0, "end")
+            entry.insert(0, "46.5")
+            dialog.grid_slaves(row=7, column=1)[0].invoke()
+        with score_window() as window:
+            self.assertEqual(window.overlay_mode.get(), "标准")
+            self.assertEqual(window.limits[0], 46.5)
+            self.assertEqual(app.score_grade(45, window.limits)[0], "SS")
+
+    def test_overlay_content_and_grade_colors(self):
+        with score_window() as window:
+            window.echo = Echo(3, (), (StatRow("暴击", 10.5, "10.5%"),
+                                       StatRow("暴击伤害", 21, "21%")),
+                               anchors=(StatAnchor(.8, .4), StatAnchor(.8, .45)))
+            window.render()
+            grade, color = app.score_grade(window.score.current_score)
+            self.assertEqual(window.grade.cget("text"), grade)
+            self.assertEqual(window.current_label.cget("fg"), color)
+            for mode, count in (("详细", 11), ("标准", 4), ("极简", 1)):
+                window.overlay._paint(1600, 900, window.echo, window.score, "模板", mode=mode)
+                canvas = window.overlay.canvas
+                labels = [(canvas.itemcget(i, "text"), canvas.itemcget(i, "fill"))
+                          for i in canvas.find_all() if canvas.type(i) == "text"]
+                self.assertEqual(len(labels), count)
+                self.assertIn("· " + grade, labels[0][0])
+                self.assertEqual(labels[0][1], color)
+                if mode != "详细":
+                    self.assertIn("双暴", labels[0][0])
+                if mode != "极简":
+                    self.assertIn(window.score.advice, [text for text, _ in labels])
+            window.echo = None
+            window.render()
+            self.assertEqual(window.grade.cget("text"), "")
 
     def test_goal_changes_recalculate_and_survive_restart(self):
         with score_window() as window:

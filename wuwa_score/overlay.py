@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import font
 
 from .convene import PULL_COST
+from .preferences import DEFAULT_LIMITS
 from .scoring import format_probability, substat_tier
 
 
@@ -40,6 +41,19 @@ TIER_COLOR = "#A8D7FF"
 LOW_TIER_COLOR = "#A8D7B1"
 HIGH_TIER_COLOR = "#FFD187"
 FONT = "Microsoft YaHei UI"
+
+
+GRADES = (
+    ("SSS", "#FFDC65"), ("SS", "#FFA55E"), ("S", "#D3A2FF"),
+    ("A", "#79BFFF"), ("B", "#78DEA1"), ("C", "#B2BDCB"),
+)
+
+
+def score_grade(points, limits=DEFAULT_LIMITS):
+    for minimum, grade in zip(limits, GRADES):
+        if points >= minimum:
+            return grade
+    return GRADES[-1]
 
 
 def paint_pull_table(canvas, left, top, width, pulls, *, compact=False):
@@ -129,8 +143,9 @@ class ScoreOverlay:
         self.positioned = None
         self.text_font = None
 
-    def show(self, game, echo=None, score=None, template=None, *, status=None, pulls=None):
-        state = (game, echo, score, template, status, pulls)
+    def show(self, game, echo=None, score=None, template=None, *, status=None, pulls=None,
+             mode="详细", limits=DEFAULT_LIMITS):
+        state = (game, echo, score, template, status, pulls, mode, limits)
         if self.drawn == state:
             return
         if status is None and pulls is None and (echo is None or not echo.anchors):
@@ -145,7 +160,7 @@ class ScoreOverlay:
             paint_pull_table(self.canvas, (width - table_width) // 2, round(height * .095),
                              table_width, pulls, compact=True)
         else:
-            self._paint(width, height, echo, score, template, status)
+            self._paint(width, height, echo, score, template, status, mode, limits)
         if self.drawn is None:
             self.window.deiconify()
         # SetWindowPos accepts absolute positions on displays with negative
@@ -165,7 +180,7 @@ class ScoreOverlay:
             self.window.withdraw()
             self.drawn = None
 
-    def _paint(self, width, height, echo, score, template, status=None):
+    def _paint(self, width, height, echo, score, template, status=None, mode="详细", limits=DEFAULT_LIMITS):
         self.canvas.delete("all")
         size = max(12, min(24, round(height * 0.019)))
         self.text_font = font.Font(root=self.canvas, family=FONT, size=-size, weight="bold")
@@ -176,6 +191,21 @@ class ScoreOverlay:
                        for index, line in enumerate(status.splitlines())]
             self._paint_summary(width, height, summary, line_height, padding)
             return
+        grade, grade_color = score_grade(score.current_score, limits)
+        current = f"{score.current_score:.2f} 分 · {grade}"
+        if mode != "详细":
+            if {"暴击", "暴击伤害"} <= {row.stat_name for row in echo.sub_rows}:
+                current += " · 双暴"
+            summary = [(current, grade_color)]
+            if mode == "标准":
+                summary.extend([
+                    (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
+                    (f"≥ {score.target:g} 分 {format_probability(score.target_probability)}", WHITE),
+                    (score.advice, MAIN_COLOR),
+                ])
+            self._paint_summary(width, height, summary, line_height, padding)
+            return
+
         badge_half = (line_height + 2) // 2
         score_width = self.text_font.measure("00.00")
         tier_width = self.text_font.measure("8档")
@@ -183,7 +213,6 @@ class ScoreOverlay:
         stat_left = round(min(anchor.left for anchor in echo.anchors) * width)
         badge_right = max(badge_width + 2, stat_left - padding)
 
-        current = f"当前分 {score.current_score:.2f}"
         current_width = self.text_font.measure(current) + padding * 2
         current_left = max(2, badge_right - current_width)
         current_right = current_left + current_width
@@ -193,7 +222,7 @@ class ScoreOverlay:
                                      current_right, current_y + badge_half,
                                      fill=BACKGROUND, width=0)
         self.canvas.create_text(current_right - padding, current_y, text=current,
-                                anchor="e", fill=MAIN_COLOR, font=self.text_font)
+                                anchor="e", fill=grade_color, font=self.text_font)
 
         rows = echo.main_rows + echo.sub_rows
         for index, (row, anchor, points) in enumerate(zip(rows, echo.anchors, score.row_scores)):

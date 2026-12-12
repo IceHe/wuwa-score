@@ -14,8 +14,9 @@ import webbrowser
 from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
 from .git_support import find_git
-from .overlay import ScoreOverlay, paint_pull_table
-from .preferences import parse_goals, load_template_preferences, save_template_preferences
+from .overlay import GRADES, ScoreOverlay, paint_pull_table, score_grade
+from .preferences import (DEFAULT_LIMITS, MODES, load_template_preferences, parse_goals,
+                          parse_limits, save_template_preferences)
 from .scanner import GpuStatus, scan_live
 from .scoring import (
     calculate_echo_score, default_template, format_probability, format_template_label,
@@ -44,7 +45,9 @@ class ScoreWindow:
         self.game = None
         self.score = None
         choices = template_names()
-        self.saved_template, automatic, self.target, self.threshold = load_template_preferences(TEMPLATE_PREFERENCES)
+        (self.saved_template, automatic, self.target, self.threshold,
+         mode, self.limits) = load_template_preferences(TEMPLATE_PREFERENCES)
+        self.overlay_mode = tk.StringVar(value=mode)
         manual_template = template or self.saved_template
         self.manual_template = manual_template if manual_template in choices else None
         self.last_matched_template = None
@@ -115,8 +118,8 @@ class ScoreWindow:
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         scores.columnconfigure((0, 1), weight=1, uniform="scores")
-        self.current = self.score_card(scores, 0, "当前评分", ACCENT)
-        self.potential = self.score_card(scores, 1, "理论最高", TEXT)
+        self.current, self.current_label, self.grade = self.score_card(scores, 0, "当前评分", ACCENT)
+        self.potential, _, _ = self.score_card(scores, 1, "理论最高", TEXT)
         probability = tk.Frame(scores, background=PANEL, padx=12, pady=3)
         probability.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         probability.columnconfigure(0, weight=1)
@@ -168,11 +171,19 @@ class ScoreWindow:
         self.cost = tk.StringVar()
         tk.Label(footer, textvariable=self.cost, bg=BG, fg=MUTED, font=(FONT, 9),
                  anchor="w").grid(row=0, column=0, sticky="ew")
+        layout = tk.Frame(footer, bg=BG)
+        layout.grid(row=1, column=0, sticky="ew", pady=(4, 0))
         self.overlay_enabled = tk.BooleanVar(value=True)
         ttk.Checkbutton(
-            footer, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
+            layout, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
             command=self.refresh_overlay,
-        ).grid(row=0, column=1, padx=(8, 0))
+        ).pack(side="left")
+        modes = ttk.Combobox(layout, values=MODES, state="readonly", width=6,
+                             textvariable=self.overlay_mode)
+        modes.pack(side="left", padx=6)
+        modes.bind("<<ComboboxSelected>>", lambda _: self.apply_template_preferences())
+        ttk.Button(layout, text="等级设置", style="Score.TButton",
+                   command=self.edit_grades).pack(side="right")
 
         actions = tk.Frame(content, background=BG)
         actions.grid(row=5, column=0, sticky="ew", pady=(8, 0))
@@ -224,12 +235,49 @@ class ScoreWindow:
     def score_card(parent, column, label, color):
         card = tk.Frame(parent, background=PANEL, padx=12, pady=5)
         card.grid(row=0, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
-        tk.Label(card, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(anchor="w")
+        header = tk.Frame(card, bg=PANEL)
+        header.pack(fill="x")
+        tk.Label(header, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left")
+        grade = tk.Label(header, bg=PANEL, font=(FONT, 10, "bold"))
+        grade.pack(side="right")
         value = tk.StringVar(value="—")
-        tk.Label(card, textvariable=value, bg=PANEL, fg=color, font=(FONT, 23, "bold")).pack(
-            anchor="w"
-        )
-        return value
+        number = tk.Label(card, textvariable=value, bg=PANEL, fg=color, font=(FONT, 23, "bold"))
+        number.pack(anchor="w")
+        return value, number, grade
+
+    def edit_grades(self):
+        dialog = tk.Toplevel(self.root, bg=BG, padx=16, pady=12)
+        dialog.title("等级设置")
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        tk.Label(dialog, text="各等级最低分（0–50）", bg=BG, fg=TEXT).grid(columnspan=2)
+        inputs = []
+        for row, (grade, color) in enumerate(GRADES, 1):
+            tk.Label(dialog, text=grade, bg=BG, fg=color, font=(FONT, 11, "bold")).grid(row=row, column=0)
+            if grade == "C":
+                tk.Label(dialog, text="低于 B 级", bg=BG, fg=MUTED).grid(row=row, column=1)
+                break
+            value = tk.StringVar(value=f"{self.limits[row - 1]:g}")
+            inputs.append(value)
+            ttk.Entry(dialog, textvariable=value, width=10).grid(row=row, column=1, pady=3)
+
+        def reset():
+            for variable, limit in zip(inputs, DEFAULT_LIMITS):
+                variable.set(str(limit))
+
+        def apply():
+            try:
+                self.limits = parse_limits([variable.get() for variable in inputs])
+            except ValueError:
+                messagebox.showerror("输入无效", "请按 SSS 到 B 依次递减，最低分须大于 0 且不超过 50。", parent=dialog)
+                return
+            self.apply_template_preferences()
+            dialog.destroy()
+
+        ttk.Button(dialog, text="恢复默认", command=reset).grid(row=7, column=0, pady=(10, 0))
+        ttk.Button(dialog, text="应用", command=apply).grid(row=7, column=1, pady=(10, 0))
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        dialog.grab_set()
 
     def select_template(self, name):
         self.manual_template = self.saved_template = name
@@ -248,7 +296,7 @@ class ScoreWindow:
     def apply_template_preferences(self):
         try:
             save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match.get(),
-                                      self.target, self.threshold)
+                                      self.target, self.threshold, self.overlay_mode.get(), self.limits)
         except OSError:
             logging.exception("Could not save scoring template preferences")
         self.render()
@@ -383,7 +431,8 @@ class ScoreWindow:
         elif self.analyzing:
             self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
-            self.overlay.show(self.game, self.echo, self.score, self.applied_template_label)
+            self.overlay.show(self.game, self.echo, self.score, self.applied_template_label,
+                              mode=self.overlay_mode.get(), limits=self.limits)
         else:
             self.overlay.hide()
 
@@ -406,6 +455,8 @@ class ScoreWindow:
         if self.echo is None:
             self.score = None
             self.current.set("—")
+            self.grade.configure(text="")
+            self.current_label.configure(fg=ACCENT)
             self.potential.set("—")
             self.double_crit.set("—")
             self.potential_probability.set("—")
@@ -431,6 +482,9 @@ class ScoreWindow:
                           f"    ·    期望 {score.expected_score:.2f}")
         self.advice.set(score.advice)
         self.score = score
+        grade, color = score_grade(score.current_score, self.limits)
+        self.grade.configure(text=grade, fg=color)
+        self.current_label.configure(fg=color)
         self.current.set(f"{score.current_score:.2f}")
         self.potential.set(f"{score.potential_score:.2f}")
         self.double_crit.set(f"{score.double_crit_probability:.2%}")
