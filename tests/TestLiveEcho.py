@@ -137,10 +137,6 @@ class TestLiveEcho(unittest.TestCase):
 
         self.assertIn("OCR", updates.get_nowait().status)
         self.assertEqual(updates.get_nowait().echo, echo)
-        stale = updates.get_nowait()
-        self.assertEqual(stale.status, PARTIAL_ECHO)
-        self.assertTrue(stale.clear)
-        self.assertEqual(updates.get_nowait().echo, echo)
         self.assertTrue(updates.empty())
 
     def test_gpu_error_disables_gpu_and_retries_the_frame_on_cpu(self):

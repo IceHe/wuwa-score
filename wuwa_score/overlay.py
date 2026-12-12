@@ -122,6 +122,7 @@ class ScoreOverlay:
         styles |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
         _user32.SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, styles)
         self.drawn = None
+        self.positioned = None
         self.text_font = None
 
     def show(self, game, echo=None, score=None, template=None, *, status=None, pulls=None):
@@ -145,8 +146,11 @@ class ScoreOverlay:
             self.window.deiconify()
         # SetWindowPos accepts absolute positions on displays with negative
         # coordinates and leaves the game as the foreground window.
-        if _user32.SetWindowPos(self.hwnd, HWND_TOPMOST, left, top, width, height,
-                                SWP_NOACTIVATE | SWP_SHOWWINDOW):
+        geometry = (left, top, width, height)
+        if self.positioned == geometry or _user32.SetWindowPos(
+                self.hwnd, HWND_TOPMOST, left, top, width, height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW):
+            self.positioned = geometry
             self.drawn = state
         else:
             self.window.withdraw()

@@ -34,6 +34,7 @@ ANALYZING_ECHO = "正在分析新声骸…"
 PARTIAL_ECHO = "部分词条暂未识别"
 WATCH_INTERVAL = 0.15
 SEARCH_INTERVAL = 0.5
+OCCLUSION_GRACE_FRAMES = 5
 
 
 @dataclass(frozen=True)
@@ -193,10 +194,8 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
             pending = None
             if scored is not None:
                 missed += 1
-                if missed < 2 or reader.panel_seen:
+                if missed < OCCLUSION_GRACE_FRAMES:
                     reader.equipped_names = equipped_names
-                    if missed >= 2:
-                        publish(Update(PARTIAL_ECHO, clear=True, game=game, analyzing=True))
                     stop.wait(WATCH_INTERVAL)
                     continue
                 scored = None
@@ -244,7 +243,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
                 reader.equipped_names = equipped_names
                 if scored is not None:
                     missed += 1
-                    if missed >= 2:
+                    if missed >= OCCLUSION_GRACE_FRAMES:
                         publish(Update(PARTIAL_ECHO, clear=True, game=game, analyzing=True))
                 stop.wait(WATCH_INTERVAL)
                 continue
