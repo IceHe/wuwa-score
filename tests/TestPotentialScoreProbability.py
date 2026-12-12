@@ -7,11 +7,33 @@ from wuwa_score.scoring import calculate_echo_score, format_probability
 
 
 class TestPotentialScoreProbability(unittest.TestCase):
-    def score(self, weights, *existing):
+    def score(self, weights, *existing, **goals):
         template = {"score_max": [50, 50, 50], "sub_props": weights}
         rows = tuple(StatRow(name, 7.9, "7.9%") for name in existing)
         with patch("wuwa_score.scoring._selected_template", return_value=template):
-            return calculate_echo_score("测试模板", 1, (), rows)
+            return calculate_echo_score("测试模板", 1, (), rows, **goals)
+
+    def test_target_uses_all_qualifying_tiers_and_threshold(self):
+        existing = ("攻击%", "共鸣效率", "生命%", "防御%")
+        result = self.score({"暴击": 1}, *existing, target=9.9, threshold=1)
+        self.assertAlmostEqual(result.target_probability, .06 / 9)
+        self.assertIn("建议停止", result.advice)
+        self.assertEqual(result.expected_score, round((6.9 * 210 + 8.7 * 72 + 10.2 * 18) / 300 / 9, 2))
+        result = self.score({"暴击": 1}, *existing, target=6.3, threshold=10)
+        self.assertAlmostEqual(result.target_probability, 1 / 9)
+        self.assertIn("建议继续", result.advice)
+
+    def test_two_slots_require_both_distinct_types(self):
+        result = self.score({"暴击": 1, "暴击伤害": 1}, "攻击%", "生命%", "防御%", target=31.5)
+        self.assertAlmostEqual(result.target_probability, .03 ** 2 / math.comb(10, 2))
+        self.assertEqual(result.potential_score, 31.5)
+
+    def test_target_boundaries(self):
+        self.assertIn("已达标", self.score({}, target=0).advice)
+        self.assertIn("理论最高不足", self.score({}, target=.01, threshold=0).advice)
+        done = self.score({}, "攻击%", "生命%", "防御%", "暴击", "共鸣效率")
+        self.assertEqual(done.target_probability, 0)
+        self.assertIn("已调谐完", done.advice)
 
     def test_last_slot_uses_the_types_own_top_tier_odds(self):
         for name, top_tier in (("暴击", .03), ("攻击", 3 / 103), ("防御", 9 / 103)):

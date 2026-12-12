@@ -17,7 +17,7 @@ from .capture import GameWindow, capture_game, enable_dpi_awareness, foreground_
 from .convene import ConveneReader, Pulls
 from .git_support import find_git
 from .overlay import ScoreOverlay, paint_pull_table
-from .preferences import load_template_preferences, save_template_preferences
+from .preferences import parse_goals, load_template_preferences, save_template_preferences
 from .recognition import Echo
 from .scoring import (
     calculate_echo_score, default_template, format_probability, format_template_label,
@@ -274,7 +274,7 @@ class ScoreWindow:
         self.game = None
         self.score = None
         choices = template_names()
-        self.saved_template, automatic = load_template_preferences(TEMPLATE_PREFERENCES)
+        self.saved_template, automatic, self.target, self.threshold = load_template_preferences(TEMPLATE_PREFERENCES)
         manual_template = template or self.saved_template
         self.manual_template = manual_template if manual_template in choices else None
         self.last_matched_template = None
@@ -289,8 +289,7 @@ class ScoreWindow:
         # Start between the two game panels so the window does not cover
         # the stats it needs to capture on a typical single-display setup.
         offset = max(0, (root.winfo_screenwidth() - 390) // 2)
-        root.geometry(f"390x554+{offset}+48")
-        root.minsize(375, 554)
+        root.minsize(375, 642)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(0, weight=1)
 
@@ -364,6 +363,22 @@ class ScoreWindow:
                 row=row, column=1, sticky="e"
             )
 
+        goals = tk.Frame(scores, bg=PANEL, padx=8, pady=4)
+        goals.grid(row=2, column=0, columnspan=2, sticky="ew")
+        self.target_input = tk.StringVar(value=f"{self.target:g}")
+        self.threshold_input = tk.StringVar(value=f"{self.threshold:g}")
+        for label, variable in (("目标分", self.target_input), ("继续门槛 %", self.threshold_input)):
+            tk.Label(goals, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left")
+            entry = ttk.Entry(goals, textvariable=variable, width=6)
+            entry.pack(side="left", padx=4)
+            entry.bind("<Return>", self.apply_goals)
+        ttk.Button(goals, text="应用", width=5, command=self.apply_goals).pack(side="right")
+        self.forecast = tk.StringVar(value="—")
+        self.advice = tk.StringVar()
+        for row, variable, color in ((3, self.forecast, TEXT), (4, self.advice, ACCENT)):
+            tk.Label(scores, textvariable=variable, bg=PANEL, fg=color, font=(FONT, 10, "bold")).grid(
+                row=row, column=0, columnspan=2, sticky="ew")
+
         columns = ("stat", "value", "tier", "score")
         self.rows = ttk.Treeview(content, columns=columns, show="headings", height=7,
                                  selectmode="none")
@@ -429,6 +444,9 @@ class ScoreWindow:
         tk.Label(content, text=build_label(ROOT), bg=BG, fg=MUTED,
                  font=(FONT, 9), anchor="w").grid(row=8, column=0, sticky="ew", pady=(2, 0))
 
+        root.update_idletasks()
+        height = min(max(642, root.winfo_reqheight()), root.winfo_screenheight() - 90)
+        root.geometry(f"{max(390, root.winfo_reqwidth())}x{height}+{offset}+48")
         self.overlay = ScoreOverlay(root)
         root.after(60, self.poll)
 
@@ -447,9 +465,20 @@ class ScoreWindow:
         self.manual_template = self.saved_template = name
         self.apply_template_preferences()
 
+    def apply_goals(self, event=None):
+        try:
+            self.target, self.threshold = parse_goals(self.target_input.get(), self.threshold_input.get())
+        except ValueError:
+            messagebox.showerror("输入无效", "目标分范围为 0–50，继续门槛范围为 0–100%。")
+            return
+        self.target_input.set(f"{self.target:g}")
+        self.threshold_input.set(f"{self.threshold:g}")
+        self.apply_template_preferences()
+
     def apply_template_preferences(self):
         try:
-            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match.get())
+            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match.get(),
+                                      self.target, self.threshold)
         except OSError:
             logging.exception("Could not save scoring template preferences")
         self.render()
@@ -610,6 +639,8 @@ class ScoreWindow:
             self.potential.set("—")
             self.double_crit.set("—")
             self.potential_probability.set("—")
+            self.forecast.set("—")
+            self.advice.set("")
             self.cost.set("")
             return
 
@@ -624,7 +655,11 @@ class ScoreWindow:
             template, automatic=automatic_template is not None,
             user_specified=self.manual_template is not None or not automatic,
         )
-        score = calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows)
+        score = calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows,
+                                     target=self.target, threshold=self.threshold)
+        self.forecast.set(f"≥ {score.target:g} 分  {format_probability(score.target_probability)}"
+                          f"    ·    期望 {score.expected_score:.2f}")
+        self.advice.set(score.advice)
         self.score = score
         self.current.set(f"{score.current_score:.2f}")
         self.potential.set(f"{score.potential_score:.2f}")

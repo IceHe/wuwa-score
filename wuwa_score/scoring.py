@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 from itertools import combinations
 import json
 import math
@@ -107,6 +108,10 @@ class EchoScoreResult:
     potential_score: float
     double_crit_probability: float
     potential_score_probability: float
+    target: float
+    target_probability: float
+    expected_score: float
+    advice: str
 
 
 def _build_template_options(templates):
@@ -308,7 +313,50 @@ def format_probability(probability):
     return f"{probability:.2%}"
 
 
-def calculate_echo_score(template_name, cost, main_rows, sub_rows):
+@lru_cache(maxsize=128)
+def _remaining_distribution(options, slots):
+    """Mass by extra hundredths. Each unordered type subset contributes unit mass."""
+    import numpy as np
+
+    limit = sum(sorted((max(scores) for _, scores in options), reverse=True)[:slots])
+    mass = np.zeros((slots + 1, limit + 1))
+    mass[0, 0] = 1
+    for index, (name, scores) in enumerate(options):
+        weights = _SUBSTAT_TIER_WEIGHTS[name]
+        total = sum(weights)
+        # Descending order prevents selecting this type twice.
+        for count in range(min(index + 1, slots), 0, -1):
+            for points, weight in zip(scores, weights, strict=True):
+                mass[count, points:] += mass[count - 1, :limit + 1 - points] * (weight / total)
+    distribution = mass[slots] / math.comb(len(options), slots)
+    return distribution, float(distribution @ np.arange(len(distribution))) / 100
+
+
+def _forecast(candidates, slots, score_substat, current, target, threshold):
+    if not slots:
+        reached = current >= target
+        return float(reached), current, "已调谐完 · " + ("达标" if reached else "未达标")
+
+    options = tuple(
+        (name, tuple(round(score_substat(name, tier) * 100) for tier in SUBSTAT_TIERS[name]))
+        for _, name in candidates
+    )
+    mass, mean_gain = _remaining_distribution(options, slots)
+    needed = round(target * 100) - round(current * 100)
+    chance = 1.0 if needed <= 0 else min(1.0, float(mass[needed:].sum()))
+    expected = round(current + mean_gain, 2)
+    if needed <= 0:
+        advice = "已达标 · 建议保留"
+    elif not chance:
+        advice = "建议停止 · 理论最高不足"
+    elif chance * 100 >= threshold - 1e-12:
+        advice = f"建议继续 · 达标率 ≥ {threshold:g}%"
+    else:
+        advice = f"建议停止 · 达标率 < {threshold:g}%"
+    return chance, expected, advice
+
+
+def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40, threshold=20):
     """Score OCR rows using XW-UID's per-entry truncation and 50-point scale."""
     template = _selected_template(template_name)
     try:
@@ -340,10 +388,13 @@ def calculate_echo_score(template_name, cost, main_rows, sub_rows):
         sum(row_scores) + sum(points for points, _ in candidates[:remaining_slots]),
         2,
     )
+    current = round(sum(row_scores), 2)
+    chance, expected, advice = _forecast(candidates, remaining_slots, score_substat, current, target, threshold)
     return EchoScoreResult(
+        target=target, target_probability=chance, expected_score=expected, advice=advice,
         cost=cost,
         row_scores=row_scores,
-        current_score=round(sum(row_scores), 2),
+        current_score=current,
         potential_score=potential_score,
         double_crit_probability=_double_crit_probability(existing_substats, remaining_slots),
         potential_score_probability=_potential_score_probability(candidates, remaining_slots, score_substat),

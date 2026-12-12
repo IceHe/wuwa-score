@@ -52,6 +52,25 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual("露西-通用（自动匹配）", window.applied_template_label)
             self.assertFalse(self.path.exists())
 
+    def test_goal_changes_recalculate_and_survive_restart(self):
+        with score_window() as window:
+            window.echo = Echo(3, (), ())
+            window.target_input.set("39.25")
+            window.threshold_input.set("12.5")
+            window.apply_goals()
+            self.assertEqual(window.score.target, 39.25)
+            self.assertIn("39.25", window.forecast.get())
+            window.echo = None
+            window.render()
+            self.assertFalse(window.advice.get())
+        with score_window() as window:
+            self.assertEqual((window.target, window.threshold), (39.25, 12.5))
+            window.target_input.set("nan")
+            with patch.object(app.messagebox, "showerror") as error:
+                window.apply_goals()
+                error.assert_called_once()
+            self.assertEqual(window.target, 39.25)
+
     def test_manual_template_and_automatic_toggle_survive_restart(self):
         echo = Echo(3, (), (), equipped_names=("露西",))
         with score_window() as window:

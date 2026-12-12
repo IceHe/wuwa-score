@@ -211,6 +211,9 @@ class ScoreOverlay:
             (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
             (f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR),
             (f"理论最高分概率 {format_probability(score.potential_score_probability)}", HIGH_TIER_COLOR),
+            (f"≥ {score.target:g} 分 {format_probability(score.target_probability)}"
+             f" · 期望 {score.expected_score:.2f}", WHITE),
+            (score.advice, MAIN_COLOR),
             (template, WHITE),
         )
         self._paint_summary(width, height, summary, line_height, padding)
