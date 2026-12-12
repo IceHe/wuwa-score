@@ -285,7 +285,7 @@ class ScoreWindow:
         self.analyzing = False
         self.prefer_gpu = threading.Event()
 
-        root.title(f"wuwa-score · {build_label(ROOT)}")
+        root.title("wuwa-score · 声骸评分与抽数统计")
         root.configure(background=BG)
         # Start between the two game panels so the window does not cover
         # the stats it needs to capture on a typical single-display setup.
@@ -426,6 +426,9 @@ class ScoreWindow:
             credits, text="GitHub ↗", style="Score.Link.TButton", cursor="hand2",
             command=lambda: webbrowser.open_new_tab(PROJECT_URL),
         ).pack(side="right")
+
+        tk.Label(content, text=build_label(ROOT), bg=BG, fg=MUTED,
+                 font=(FONT, 9), anchor="w").grid(row=8, column=0, sticky="ew", pady=(2, 0))
 
         self.overlay = ScoreOverlay(root)
         root.after(60, self.poll)
