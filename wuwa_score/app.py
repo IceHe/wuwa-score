@@ -25,6 +25,7 @@ from .scoring import (
 from .template_selector import TemplateSelector
 
 ROOT = Path(__file__).resolve().parents[1]
+PULL_BALANCES = ROOT / "cache" / "convene-balances.json"
 TEMPLATE_PREFERENCES = ROOT / "cache" / "score-preferences.json"
 PROJECT_URL = "https://github.com/IceHe/wuwa-score"
 AUTHOR_URL = "https://space.bilibili.com/13378662"
@@ -77,7 +78,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
     prefer_tuning = False
     retry_transition = False
     last_game = None
-    convene = ConveneReader()
+    convene = ConveneReader(PULL_BALANCES)
 
     def publish(update):
         nonlocal previous

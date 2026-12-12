@@ -1,4 +1,7 @@
+import json
+from pathlib import Path
 import queue
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
@@ -11,6 +14,8 @@ from wuwa_score.convene import ConveneReader, Pulls
 
 class TestLivePulls(unittest.TestCase):
     def setUp(self):
+        directory = self.enterContext(TemporaryDirectory())
+        self.path = Path(directory) / "cache" / "convene-balances.json"
         blank = Image.new("RGB", (1600, 900))
         bar = blank.copy()
         draw = ImageDraw.Draw(bar)
@@ -25,7 +30,7 @@ class TestLivePulls(unittest.TestCase):
         self.assertIn("限定合计 579 抽", Pulls(56024, 34845, 0, 12, 80).lines())
 
     def test_account_change_and_partial_ocr(self):
-        reader = ConveneReader()
+        reader = ConveneReader(self.path)
         model = Mock()
 
         def read(uid, pool, count):
@@ -34,9 +39,23 @@ class TestLivePulls(unittest.TestCase):
             ]
             return reader.read(self.bar, model)
 
-        read("123456789", "角色活动唤取", "6")
-        self.assertEqual(read("123456789", "角色活动唤取", "?"), Pulls(160, 0, 6))
-        self.assertEqual(read("987654321", "武器活动唤取", "2"), Pulls(160, 0, None, 2))
+        first = "123456789"
+        second = "987654321"
+        self.assertEqual(read("", "角色活动唤取", "20"), Pulls(160, 0, 20))
+        self.assertFalse(self.path.exists())
+        self.assertEqual(read(first, "角色活动唤取", "?"), Pulls(160, 0))
+        read(first, "角色活动唤取", "6")
+        self.assertEqual(read("", "角色活动唤取", "20"), Pulls(160, 0, 6))
+        self.assertEqual(read(first, "角色活动唤取", "?"), Pulls(160, 0, 6))
+        self.assertEqual(read(second, "武器活动唤取", "2"), Pulls(160, 0, None, 2))
+
+        reader = ConveneReader(self.path)
+        self.assertEqual(read(first, "武器活动唤取", "0"), Pulls(160, 0, 6, 0))
+        self.assertEqual(read(second, "角色活动唤取", "?"), Pulls(160, 0, None, 2))
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(set(saved), {first, second})
+        self.assertEqual(saved[first]["weapon"], 0)
+        self.assertEqual(saved[second]["weapon"], 2)
 
     def test_switch_and_exit(self):
         game = GameWindow(1, (0, 0, 1600, 900))
@@ -51,11 +70,12 @@ class TestLivePulls(unittest.TestCase):
                                 ("角色常驻唤取", "5"), ("武器常驻唤取", "4"),
                                 ("角色活动唤取", "1"))
         ]
-        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+        with (patch("wuwa_score.ocr.EchoReader", return_value=reader),
+              patch("wuwa_score.app.PULL_BALANCES", self.path)):
             scan_live(updates, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(0), game))
         self.assertEqual(reader.read.call_count, 1)
         self.assertEqual([updates.get().pulls for _ in range(updates.qsize())], [
             None, Pulls(56024, 34845, 0), Pulls(56024, 34845, 0, 12),
             Pulls(56024, 34845, 0, 12, 5), Pulls(56024, 34845, 0, 12, 4),
-            None, Pulls(56024, 34845, 1),
+            None, Pulls(56024, 34845, 1, 12, 4),
         ])

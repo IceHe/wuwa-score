@@ -1,6 +1,10 @@
-"""Read the Convene currency bar and retain balances for one visit."""
+"""Read the Convene currency bar and save balances by player ID."""
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
+import json
+import logging
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import cv2
 import numpy as np
@@ -57,9 +61,54 @@ def _digits(cell):
     return cv2.cvtColor(padded, cv2.COLOR_GRAY2BGR)
 
 
+def _player_id(value):
+    return value.isascii() and value.isdecimal() and len(value) == 9
+
+
+def _load_balances(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("expected an object keyed by player ID")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        logging.warning("Could not load saved Convene balances: %s", error)
+        return None
+    return data
+
+
 class ConveneReader:
-    def __init__(self):
+    def __init__(self, path=None):
+        self.path = path
+        self.saved = _load_balances(path) if path is not None else None
         self.reset()
+
+    def _restore(self, account):
+        record = (self.saved or {}).get(account)
+        if not isinstance(record, dict):
+            return Pulls()
+        values = {field.name: record.get(field.name) for field in fields(Pulls)}
+        return Pulls(**{key: value for key, value in values.items()
+                        if type(value) is int and value >= 0})
+
+    def _save(self):
+        if self.saved is None:
+            return
+        record = asdict(self.balances)
+        if self.saved.get(self.account) == record:
+            return
+        data = {**self.saved, self.account: record}
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=self.path.parent) as directory:
+                temporary = Path(directory) / self.path.name
+                temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+                temporary.replace(self.path)
+        except OSError as error:
+            logging.warning("Could not save Convene balances: %s", error)
+        else:
+            self.saved = data
 
     def reset(self):
         self.account = None
@@ -100,11 +149,15 @@ class ConveneReader:
             return self._miss()
 
         account = texts.get("account", "")
-        if account.isdecimal() and len(account) == 9:
-            if self.account and self.account != account:
-                self.reset()
-            self.account = account
         self.misses = 0
+        identified = _player_id(account)
+        if identified and self.account != account:
+            self.account = account
+            self.balances = self._restore(account)
+        elif not identified and self.account is not None:
+            # Keep the last display through a missed ID without attributing
+            # this frame's values to the previously recognized player.
+            return self.balances
         changes = {}
         for name in ("lunite", "astrite", "ticket"):
             value = texts.get(name, "")
@@ -112,6 +165,8 @@ class ConveneReader:
             if target and value.isdecimal() and len(value) <= 8:
                 changes[target] = int(value)
         self.balances = replace(self.balances or Pulls(), **changes)
+        if identified and changes:
+            self._save()
         return self.balances
 
     def _miss(self):
