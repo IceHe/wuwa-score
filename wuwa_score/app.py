@@ -15,7 +15,7 @@ import webbrowser
 from .capture import GameWindow, capture_game, enable_dpi_awareness, foreground_game
 from .convene import ConveneReader, Pulls
 from .git_support import find_git
-from .overlay import ScoreOverlay
+from .overlay import ScoreOverlay, paint_pull_table
 from .preferences import load_template_preferences, save_template_preferences
 from .recognition import Echo
 from .scoring import (
@@ -374,8 +374,9 @@ class ScoreWindow:
                              anchor="w" if column == "stat" else "center")
         self.rows.tag_configure("main", foreground=ACCENT)
         self.rows.grid(row=3, column=0, sticky="nsew")
-        self.pull_panel = tk.Label(content, bg=PANEL, fg=ACCENT, font=(FONT, 11, "bold"),
-                                   justify="left", anchor="center")
+        self.pull_panel = tk.Canvas(content, background=BG, width=1, height=1,
+                                    highlightthickness=0)
+        self.pull_panel.bind("<Configure>", self.draw_pulls)
         footer = tk.Frame(content, background=BG)
         footer.grid(row=4, column=0, sticky="ew", pady=(5, 0))
         footer.columnconfigure(0, weight=1)
@@ -576,7 +577,7 @@ class ScoreWindow:
         if not self.overlay_enabled.get() or self.game is None or foreground_game() != self.game:
             self.overlay.hide()
         elif self.pulls is not None:
-            self.overlay.show(self.game, status="\n".join(self.pulls.lines()))
+            self.overlay.show(self.game, pulls=self.pulls)
         elif self.analyzing:
             self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
@@ -584,13 +585,19 @@ class ScoreWindow:
         else:
             self.overlay.hide()
 
+    def draw_pulls(self, event=None):
+        self.pull_panel.delete("all")
+        width = event.width if event else self.pull_panel.winfo_width()
+        if self.pulls is not None and width >= 300:
+            paint_pull_table(self.pull_panel, 1, 1, width - 2, self.pulls)
+
     def render(self):
         if self.pulls is not None:
             self.score = None
             self.cost.set("")
-            self.pull_panel.configure(text="\n\n".join(self.pulls.lines()))
             self.pull_panel.grid(row=2, column=0, rowspan=2, sticky="nsew")
-            self.pull_panel.lift()
+            tk.Misc.tkraise(self.pull_panel)
+            self.draw_pulls()
             return
         self.pull_panel.grid_remove()
         self.rows.delete(*self.rows.get_children())

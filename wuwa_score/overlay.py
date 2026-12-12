@@ -1,10 +1,11 @@
-"""Draw Echo scores in a transparent, click-through Windows window."""
+"""Draw Echo scores and pull balances in a transparent, click-through Windows window."""
 
 import ctypes
 from ctypes import wintypes
 import tkinter as tk
 from tkinter import font
 
+from .convene import PULL_COST
 from .scoring import format_probability, substat_tier
 
 
@@ -41,6 +42,67 @@ HIGH_TIER_COLOR = "#FFD187"
 FONT = "Microsoft YaHei UI"
 
 
+def paint_pull_table(canvas, left, top, width, pulls, *, compact=False):
+    """Draw the same table in the tool window and the game overlay."""
+    surface = "#172331"
+    border = "#314255"
+    muted = "#A5B8CB"
+    label_font = (FONT, -12 if compact else -13)
+    value_font = (FONT, -13 if compact else -15, "bold")
+    total_size = 19 if compact else 26
+    inset = 10 if compact else 15
+    summary_height = 48 if compact else 62
+    row_height = 21 if compact else 34
+    right = left + width
+    middle = left + width // 2
+    header_y = top + summary_height
+    bottom = header_y + 5 * row_height
+
+    def number(value):
+        return "—" if value is None else f"{value:,}"
+
+    canvas.create_rectangle(left, top, right, bottom, fill=BACKGROUND, outline=border)
+    canvas.create_rectangle(left + 1, top + 1, right, header_y, fill=surface, width=0)
+    canvas.create_line(middle, top + 8, middle, header_y - 8, fill=border)
+    label_y, value_y = (11, 34) if compact else (14, 43)
+    measured_font = font.Font(root=canvas, family=FONT, size=-total_size, weight="bold")
+    available = width // 2 - 2 * inset
+    for x, label, value, color in (
+        (left + inset, "限定合计" if pulls.limited_complete else "已知限定",
+         pulls.limited_total, MAIN_COLOR),
+        (middle + inset, "常驻共用", pulls.standard, WHITE),
+    ):
+        text = "—" if value is None else f"{number(value)} 抽"
+        size = min(total_size, total_size * available // measured_font.measure(text))
+        canvas.create_text(x, top + label_y, text=label, anchor="w", fill=muted, font=label_font)
+        canvas.create_text(x, top + value_y, text=text, anchor="w", fill=color,
+                           font=(FONT, -size, "bold"))
+
+    columns = (left + inset, left + width * .57, left + width * .835, right - inset)
+    rows = [("资源", "余额", "可用抽数", "余量")]
+    for name, balance, currency in (
+        ("月相", pulls.lunite, True),
+        ("星声", pulls.astrite, True),
+        ("限定角色券", pulls.character, False),
+        ("限定武器券", pulls.weapon, False),
+    ):
+        count, remainder = (divmod(balance, PULL_COST) if balance is not None and currency
+                            else (balance, None))
+        rows.append((name, number(balance), number(count), number(remainder)))
+    for index, row in enumerate(rows):
+        y = header_y + index * row_height
+        if index == 0:
+            canvas.create_rectangle(left + 1, y, right, y + row_height, fill="#223145", width=0)
+        elif index % 2 == 0:
+            canvas.create_rectangle(left + 1, y, right, y + row_height, fill=surface, width=0)
+        for column, (x, text) in enumerate(zip(columns, row)):
+            emphasized = index > 0 and column == 2
+            canvas.create_text(x, y + row_height / 2, text=text,
+                               anchor="w" if column == 0 else "e",
+                               fill=WHITE if emphasized else muted,
+                               font=value_font if emphasized else label_font)
+
+
 class ScoreOverlay:
     def __init__(self, root):
         self.window = tk.Toplevel(root, background=TRANSPARENT)
@@ -62,17 +124,23 @@ class ScoreOverlay:
         self.drawn = None
         self.text_font = None
 
-    def show(self, game, echo=None, score=None, template=None, *, status=None):
-        state = (game, echo, score, template, status)
+    def show(self, game, echo=None, score=None, template=None, *, status=None, pulls=None):
+        state = (game, echo, score, template, status, pulls)
         if self.drawn == state:
             return
-        if status is None and not echo.anchors:
+        if status is None and pulls is None and (echo is None or not echo.anchors):
             self.hide()
             return
 
         left, top, right, bottom = game.bounds
         width, height = right - left, bottom - top
-        self._paint(width, height, echo, score, template, status)
+        if pulls is not None:
+            self.canvas.delete("all")
+            table_width = 300
+            paint_pull_table(self.canvas, (width - table_width) // 2, round(height * .095),
+                             table_width, pulls, compact=True)
+        else:
+            self._paint(width, height, echo, score, template, status)
         if self.drawn is None:
             self.window.deiconify()
         # SetWindowPos accepts absolute positions on displays with negative

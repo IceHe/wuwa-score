@@ -26,8 +26,12 @@ class TestLivePulls(unittest.TestCase):
         self.blank = blank
 
     def test_unknown_ticket_and_combined_remainder(self):
-        self.assertIn("已知限定 1 抽", Pulls(110, 50, 0).lines())
-        self.assertIn("限定合计 579 抽", Pulls(56024, 34845, 0, 12, 80).lines())
+        partial = Pulls(110, 50, 0)
+        self.assertFalse(partial.limited_complete)
+        self.assertEqual(partial.limited_total, 1)
+        complete = Pulls(56024, 34845, 0, 12, 80)
+        self.assertTrue(complete.limited_complete)
+        self.assertEqual(complete.limited_total, 579)
 
     def test_account_change_and_partial_ocr(self):
         reader = ConveneReader(self.path)

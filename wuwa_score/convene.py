@@ -27,27 +27,17 @@ class Pulls:
     weapon: int | None = None
     standard: int | None = None
 
-    def lines(self):
-        def ticket(value):
-            return "—" if value is None else f"{value} 抽"
-
-        def currency(value):
-            if value is None:
-                return "—"
-            pulls, remainder = divmod(value, PULL_COST)
-            return f"{value}  →  {pulls} 抽  余 {remainder}"
-
+    @property
+    def limited_total(self):
         resources = (self.lunite, self.astrite, self.character, self.weapon)
-        total = ((self.lunite or 0) + (self.astrite or 0)) // PULL_COST
-        total += (self.character or 0) + (self.weapon or 0)
-        label = "已知限定" if None in resources else "限定合计"
-        return (
-            f"{label} {ticket(total if any(v is not None for v in resources) else None)}",
-            f"月相  {currency(self.lunite)}",
-            f"星声  {currency(self.astrite)}",
-            f"限定角色券 {ticket(self.character)}    限定武器券 {ticket(self.weapon)}",
-            f"常驻共用  {ticket(self.standard)}",
-        )
+        if all(value is None for value in resources):
+            return None
+        return (((self.lunite or 0) + (self.astrite or 0)) // PULL_COST
+                + (self.character or 0) + (self.weapon or 0))
+
+    @property
+    def limited_complete(self):
+        return None not in (self.lunite, self.astrite, self.character, self.weapon)
 
 
 def _digits(cell):
