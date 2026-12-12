@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 import webbrowser
 
+from .build_info import build_label
 from .capture import GameWindow, capture_game, enable_dpi_awareness, foreground_game
 from .convene import ConveneReader, Pulls
 from .git_support import find_git
@@ -284,7 +285,7 @@ class ScoreWindow:
         self.analyzing = False
         self.prefer_gpu = threading.Event()
 
-        root.title("wuwa-score · 声骸评分与抽数统计")
+        root.title(f"wuwa-score · {build_label(ROOT)}")
         root.configure(background=BG)
         # Start between the two game panels so the window does not cover
         # the stats it needs to capture on a typical single-display setup.
