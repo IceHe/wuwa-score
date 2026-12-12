@@ -67,10 +67,11 @@ def paint_pull_table(canvas, left, top, width, pulls, *, compact=False):
     label_y, value_y = (11, 34) if compact else (14, 43)
     measured_font = font.Font(root=canvas, family=FONT, size=-total_size, weight="bold")
     available = width // 2 - 2 * inset
+    limited_cached = pulls.cached - {"standard"}
     for x, label, value, color in (
-        (left + inset, "限定合计" if pulls.limited_complete else "已知限定",
+        (left + inset, ("限定合计" if pulls.limited_complete else "已知限定") + ("·含缓存" if limited_cached else ""),
          pulls.limited_total, MAIN_COLOR),
-        (middle + inset, "常驻共用", pulls.standard, WHITE),
+        (middle + inset, "常驻共用·缓存" if "standard" in pulls.cached else "常驻共用", pulls.standard, WHITE),
     ):
         text = "—" if value is None else f"{number(value)} 抽"
         size = min(total_size, total_size * available // measured_font.measure(text))
@@ -80,12 +81,15 @@ def paint_pull_table(canvas, left, top, width, pulls, *, compact=False):
 
     columns = (left + inset, left + width * .57, left + width * .835, right - inset)
     rows = [("资源", "余额", "可用抽数", "余量")]
-    for name, balance, currency in (
-        ("月相", pulls.lunite, True),
-        ("星声", pulls.astrite, True),
-        ("限定角色券", pulls.character, False),
-        ("限定武器券", pulls.weapon, False),
+    for name, key, currency in (
+        ("月相", "lunite", True),
+        ("星声", "astrite", True),
+        ("限定角色券", "character", False),
+        ("限定武器券", "weapon", False),
     ):
+        balance = getattr(pulls, key)
+        if key in pulls.cached:
+            name += "·缓存"
         count, remainder = (divmod(balance, PULL_COST) if balance is not None and currency
                             else (balance, None))
         rows.append((name, number(balance), number(count), number(remainder)))

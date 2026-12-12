@@ -1,8 +1,9 @@
 """Read the Convene currency bar and save balances by player ID."""
 
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import dataclass, replace
 import json
 import logging
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -17,6 +18,9 @@ TICKET_FIELDS = {
     "武器常驻唤取": "standard",
 }
 PULL_COST = 160
+BALANCE_KEYS = ("lunite", "astrite", "character", "weapon", "standard")
+RECHECK_SECONDS = 5
+MAX_AGE = 24 * 3600
 
 
 @dataclass(frozen=True)
@@ -26,6 +30,7 @@ class Pulls:
     character: int | None = None
     weapon: int | None = None
     standard: int | None = None
+    cached: frozenset[str] = frozenset()
 
     @property
     def limited_total(self):
@@ -78,14 +83,24 @@ class ConveneReader:
         record = (self.saved or {}).get(account)
         if not isinstance(record, dict):
             return Pulls()
-        values = {field.name: record.get(field.name) for field in fields(Pulls)}
-        return Pulls(**{key: value for key, value in values.items()
-                        if type(value) is int and value >= 0})
+        times = record.get("updated", {})
+        if not isinstance(times, dict):
+            return Pulls()
+        now = time.time()
+        values = {}
+        for key in BALANCE_KEYS:
+            value, stamp = record.get(key), times.get(key)
+            if (type(value) is int and 0 <= value < 10**8 and type(stamp) is int
+                    and 0 <= now - stamp < MAX_AGE):
+                values[key] = value
+                self.updated[key] = stamp
+        return Pulls(**values, cached=frozenset(values))
 
     def _save(self):
         if self.saved is None:
             return
-        record = asdict(self.balances)
+        record = {key: getattr(self.balances, key) for key in BALANCE_KEYS}
+        record["updated"] = self.updated.copy()
         if self.saved.get(self.account) == record:
             return
         data = {**self.saved, self.account: record}
@@ -103,7 +118,11 @@ class ConveneReader:
     def reset(self):
         self.account = None
         self.balances = None
-        self.misses = 0
+        self.misses = self.unknown = 0
+        self.updated = {}
+        self.pending = None
+        self.stable = None
+        self.recheck = 0
 
     def read(self, image, model):
         # The currency bar is right anchored. Check the three plus buttons
@@ -131,6 +150,12 @@ class ConveneReader:
             digits = _digits(crop(end - 142, 39, end, 70, align_right=True))
             if digits is not None:
                 cells[name] = digits
+        # Only reuse a complete, twice-read bar. Never confirm from cached OCR.
+        signature = tuple((key, cell.shape, cell.tobytes()) for key, cell in cells.items())
+        if (self.stable is not None and self.stable[0] is model
+                and self.stable[1] == signature and time.monotonic() < self.recheck):
+            return self.balances
+        self.stable = None
         results = model.text_recognizer(list(cells.values()))
         texts = {key: text.strip() for key, (text, confidence) in zip(cells, results)
                  if confidence >= (0.85 if key in ("title", "pool") else 0.95)}
@@ -140,27 +165,59 @@ class ConveneReader:
 
         account = texts.get("account", "")
         self.misses = 0
-        identified = _player_id(account)
-        if identified and self.account != account:
-            self.account = account
-            self.balances = self._restore(account)
-        elif not identified and self.account is not None:
-            # Keep the last display through a missed ID without attributing
-            # this frame's values to the previously recognized player.
-            return self.balances
-        changes = {}
+        if not _player_id(account):
+            self.pending = None
+            self.unknown += 1
+            if self.unknown >= 2:
+                self.reset()
+            return self.balances or Pulls()
+
+        self.unknown = 0
+        values = {}
         for name in ("lunite", "astrite", "ticket"):
             value = texts.get(name, "")
-            target = field if name == "ticket" else name
-            if target and value.isdecimal() and len(value) <= 8:
-                changes[target] = int(value)
-        self.balances = replace(self.balances or Pulls(), **changes)
-        if identified and changes:
+            key = field if name == "ticket" else name
+            if key and value.isdecimal() and len(value) <= 8:
+                values[key] = int(value)
+
+        previous = self.pending
+        self.pending = account, values
+        if previous is None or previous[0] != account:
+            return self.balances if account == self.account else Pulls()
+        if self.account != account:
+            self.account = account
+            self.updated = {}
+            self.balances = self._restore(account)
+
+        confirmed = {k: v for k, v in values.items() if previous[1].get(k) == v}
+        now = int(time.time())
+        changes = {}
+        cached = set(self.balances.cached)
+        for key, stamp in list(self.updated.items()):
+            if key not in confirmed and now - stamp >= 60:
+                cached.add(key)
+            if now - stamp >= MAX_AGE:
+                changes[key] = None
+                cached.discard(key)
+                del self.updated[key]
+        for key, value in confirmed.items():
+            # Refresh timestamps on revisits, without writing on every scan.
+            if (getattr(self.balances, key) != value or key in cached
+                    or now - self.updated.get(key, 0) >= 60):
+                self.updated[key] = now
+                changes[key] = value
+            cached.discard(key)
+        self.balances = replace(self.balances, **changes, cached=frozenset(cached))
+        if changes:
             self._save()
+        if len(confirmed) == 3:
+            self.stable = model, signature
+            self.recheck = time.monotonic() + RECHECK_SECONDS
         return self.balances
 
     def _miss(self):
         # Allow a short fade between banners.
+        self.stable = self.pending = None
         self.misses += 1
         if self.misses >= 2:
             self.reset()

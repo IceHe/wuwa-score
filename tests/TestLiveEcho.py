@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw, ImageEnhance
 
-from wuwa_score.app import ANALYZING_ECHO, GpuStatus, PARTIAL_ECHO, scan_live
+from wuwa_score.scanner import ANALYZING_ECHO, GpuStatus, PARTIAL_ECHO, scan_live
 from wuwa_score.capture import GameWindow
 from wuwa_score.ocr import echo_panel_changed, echo_panel_signature
 from wuwa_score.recognition import Echo, StatAnchor, StatRow
@@ -30,6 +30,22 @@ def sample(value, *, card=None):
 
 
 class TestLiveEcho(unittest.TestCase):
+    def test_recovers_from_load_and_cpu_inference_failures(self):
+        frames = [sample(10)[0]] * 5
+        stop = Mock(is_set=lambda: not frames)
+        updates = queue.SimpleQueue()
+        broken = Mock()
+        broken.read.side_effect = RuntimeError("inference")
+        healthy = Mock(roster_seen=False)
+        healthy.read.return_value = None
+        with (patch("wuwa_score.ocr.EchoReader", side_effect=[RuntimeError("load"), broken, healthy]),
+              self.assertLogs(level="ERROR")):
+            scan_live(updates, stop, capture=lambda: (frames.pop(0), GAME))
+        healthy.read.assert_called_once()
+        events = [updates.get() for _ in range(updates.qsize())]
+        self.assertEqual(sum("自动重试" in event.status and event.clear for event in events), 2)
+        self.assertIn("请打开", events[-1].status)
+
     def test_signature_follows_a_value_change_but_ignores_overlay_and_brightness(self):
         first, echo = sample(10)
         second, _ = sample(14)
