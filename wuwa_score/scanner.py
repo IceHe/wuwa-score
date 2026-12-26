@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 import logging
+import time
 from pathlib import Path
 
 from .capture import GameWindow, capture_game
@@ -14,6 +15,7 @@ PARTIAL_ECHO = "部分词条暂未识别"
 CARD_SETTLE_INTERVAL = 0.08
 WATCH_INTERVAL = 0.15
 SEARCH_INTERVAL = 0.5
+BACKGROUND_INTERVAL = 0.9
 OCCLUSION_GRACE_FRAMES = 5
 
 
@@ -32,6 +34,15 @@ class Update:
 class GpuStatus:
     available: bool
     active: bool = False
+
+
+def _watch_interval(stable_since):
+    idle = 0 if stable_since is None else time.monotonic() - stable_since
+    if idle >= 10:
+        return 0.5
+    if idle >= 3:
+        return 0.3
+    return WATCH_INTERVAL
 
 
 def _echo_values(echo):
@@ -70,7 +81,8 @@ def _scan_session(updates, stop, capture, prefer_gpu):
     reader = None
     cpu_model = None
     gpu_model = None
-    gpu_active = False
+    gpu_active = gpu_available = False
+    stable_since = None
     previous = None
     scored = None
     scored_signature = None
@@ -107,15 +119,24 @@ def _scan_session(updates, stop, capture, prefer_gpu):
 
     if prefer_gpu is not None:
         try:
-            from .ocr import load_gpu_model
-            gpu_model = load_gpu_model()
+            from .directml import hardware_devices
+            gpu_available = bool(hardware_devices())
         except Exception:
-            logging.exception("Could not probe DirectML OCR")
-        updates.put(GpuStatus(gpu_model is not None))
+            logging.getLogger(__name__).info("DirectML probe unavailable", exc_info=True)
+        updates.put(GpuStatus(gpu_available))
 
     while not stop.is_set():
-        requested = gpu_model is not None and prefer_gpu.is_set()
+        # Only consecutive unchanged scans carry the idle timer forward.
+        previous_since, stable_since = stable_since, None
+        requested = gpu_available and prefer_gpu.is_set()
+        if requested and gpu_model is None:
+            from .ocr import load_gpu_model
+            gpu_model = load_gpu_model()
+            if gpu_model is None:
+                gpu_available = requested = False
+                updates.put(GpuStatus(False))
         if requested != gpu_active:
+            previous_since = None
             gpu_active = requested
             if reader is not None:
                 if not gpu_active and cpu_model is None:
@@ -128,7 +149,7 @@ def _scan_session(updates, stop, capture, prefer_gpu):
             convene.reset()
             retry_transition = False
             pending = None
-            stop.wait(SEARCH_INTERVAL)
+            stop.wait(BACKGROUND_INTERVAL)
             continue
         image, game = frame
         try:
@@ -157,6 +178,7 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                             settling = game, replace(selection, card=card)
                         stop.wait(CARD_SETTLE_INTERVAL)
                         continue
+            previous_bar = convene.stable
             pulls = convene.read(image, reader.model)
             if pulls is not None:
                 scored = pending = None
@@ -164,8 +186,11 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                 retry_transition = prefer_tuning = False
                 reader.reset_resonator()
                 reader.equipped_names = ()
-                publish(Update("唤取 · 抽数统计", clear=True, game=game, pulls=pulls))
-                stop.wait(WATCH_INTERVAL)
+                update = Update("唤取 · 抽数统计", clear=True, game=game, pulls=pulls)
+                if convene.stable is not None and previous_bar == convene.stable and previous == update:
+                    stable_since = previous_since if previous_since is not None else time.monotonic()
+                publish(update)
+                stop.wait(_watch_interval(stable_since))
                 continue
             if scored is not None:
                 if game != scored.game:
@@ -193,8 +218,9 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                             stop.wait(CARD_SETTLE_INTERVAL)
                             continue
                     elif pending is None and not missed and not echo_panel_changed(scored_signature, observed):
+                        stable_since = previous_since if previous_since is not None else time.monotonic()
                         publish(scored)
-                        stop.wait(WATCH_INTERVAL)
+                        stop.wait(_watch_interval(stable_since))
                         continue
             equipped_names = reader.equipped_names
             reference = scored.echo if scored is not None else None
@@ -203,7 +229,7 @@ def _scan_session(updates, stop, capture, prefer_gpu):
         except Exception:
             if gpu_active and reader is not None:
                 logging.exception("DirectML OCR failed, switching to OpenVINO CPU")
-                gpu_active = False
+                gpu_active = gpu_available = False
                 gpu_model = None
                 if cpu_model is None:
                     cpu_model = EchoReader().model

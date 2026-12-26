@@ -14,7 +14,7 @@
 
 实时输入来自 Windows 可见桌面像素。OCR 使用依赖包自带的 PP-OCRv6 small 模型。切到其他应用时暂停取图，窗口保留最近的结果。回到鸣潮后恢复识别，离开声骸页面时清空分数。画面上的评分浮层支持鼠标点击穿透。
 
-CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提供程序，要求显卡和驱动支持 DirectX 12。启动时会测试文字检测和识别两个模型能否在硬件 GPU 上推理。勾选后优先使用 DirectML，推理失败时会切回 CPU 并置灰选项。 [DirectML 硬件要求](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html#requirements)
+CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提供程序，要求显卡和驱动支持 DirectX 12。启动时只枚举硬件 GPU。首次启用「优先使用 GPU」（包括恢复已保存的勾选状态）时才加载并测试检测和识别模型，同一会话再次启用时复用模型。加载或推理失败时会切回 CPU 并置灰选项。 [DirectML 硬件要求](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html#requirements)
 
 可以在项目目录使用游戏客户区的完整截图验证识别和评分。
 
@@ -25,7 +25,7 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 
 ## 扫描恢复与唤取缓存
 
-`wuwa_score/scanner.py` 负责后台扫描、切换判定和状态通知。DirectML 推理异常时优先切回 CPU。扫描或模型加载异常时清空显示，按 1、2、4、8 秒间隔重建扫描会话，后续最多等待 8 秒，退出时可中断等待。
+`wuwa_score/scanner.py` 负责后台扫描、切换判定和状态通知。正常扫描间隔为 150 毫秒，声骸评分或已确认的唤取余额稳定 3 秒后调整至 300 毫秒，10 秒后调整至 500 毫秒。检测到变化后恢复正常频率，快速切换卡片时以 80 毫秒间隔检查选框。游戏不在前台时每 900 毫秒检查一次。DirectML 推理异常时优先切回 CPU。扫描或模型加载异常时清空显示，按 1、2、4、8 秒间隔重建扫描会话，后续最多等待 8 秒，退出时可中断等待。
 
 `ConveneReader` 对同一账号的每个字段分别确认两次连续 OCR 读数。当前卡池三项余额均确认后，若模型和标题、卡池、特征码、余额区域的像素签名未变，可复用结果最多 5 秒。复用结果不计作新的确认。账号记录的 `updated` 字典按字段保存 Unix 秒时间戳，持续确认的相同余额每分钟刷新一次。恢复时跳过无时间记录或已满 24 小时的数据。
 

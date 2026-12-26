@@ -206,6 +206,7 @@ class ScoreWindow:
         self.gpu_selected = tk.BooleanVar(value=switches["prefer_gpu"])
         if self.gpu_selected.get():
             self.prefer_gpu.set()
+        self.gpu_active = False
         self.gpu_status = tk.StringVar(value="正在检测 GPU…")
         self.gpu_button = ttk.Checkbutton(
             gpu_controls, style="Score.TCheckbutton", text="优先使用 GPU",
@@ -323,14 +324,20 @@ class ScoreWindow:
     def select_gpu(self):
         self.save_preferences()
         if self.gpu_selected.get():
+            self.gpu_status.set("OCR · GPU" if self.gpu_active else "正在加载 GPU…")
             self.prefer_gpu.set()
         else:
+            self.gpu_status.set("OCR · CPU")
             self.prefer_gpu.clear()
 
     def update_gpu_status(self, status):
+        self.gpu_active = status.active
         if status.available:
             self.gpu_button.state(["!disabled"])
-            self.gpu_status.set("OCR · GPU" if status.active else "OCR · CPU")
+            if self.prefer_gpu.is_set() and not status.active:
+                self.gpu_status.set("正在加载 GPU…")
+            else:
+                self.gpu_status.set("OCR · GPU" if status.active else "OCR · CPU")
         else:
             self.prefer_gpu.clear()
             self.gpu_button.state(["disabled"])

@@ -13,18 +13,24 @@ from onnxocr.predict_rec import TextRecognizer
 PROVIDER = "DmlExecutionProvider"
 
 
+def hardware_devices():
+    import onnxruntime as ort
+
+    return [
+        device for device in ort.get_ep_devices()
+        if device.ep_name == PROVIDER
+        and device.device.type == ort.OrtHardwareDeviceType.GPU
+        and device.device.vendor_id != 0x1414  # Microsoft software adapter
+    ]
+
+
 class _DirectMLPredictor(PredictBase):
     # Keep ONNXPaddleOcr's preprocessing, postprocessing and ONNX input
     # helpers, and supply a GPU session in place of its CPU-only loader.
     def __init__(self, model_path, *args):
         import onnxruntime as ort
 
-        devices = [
-            device for device in ort.get_ep_devices()
-            if device.ep_name == PROVIDER
-            and device.device.type == ort.OrtHardwareDeviceType.GPU
-            and device.device.vendor_id != 0x1414  # Microsoft software adapter
-        ]
+        devices = hardware_devices()
         if not devices:
             raise RuntimeError("No DirectML hardware GPU is available")
         device = min(

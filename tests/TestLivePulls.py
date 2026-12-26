@@ -113,6 +113,24 @@ class TestLivePulls(unittest.TestCase):
             reader.read(self.bar, model)
             self.assertEqual(model.text_recognizer.call_count, 4)
 
+    def test_stable_balance_slows_down_until_bar_changes(self):
+        game = GameWindow(1, (0, 0, 1600, 900))
+        changed = self.bar.copy()
+        changed.putpixel((400, 145), (255, 255, 255))
+        frames = [self.bar] * 5 + [changed]
+        stop = Mock(is_set=lambda: not frames)
+        reader = Mock()
+        reader.model.text_recognizer.return_value = [
+            (value, .99) for value in ("唤取", "角色活动唤取", "123456789", "160", "0", "3")
+        ]
+        with (patch("wuwa_score.ocr.EchoReader", return_value=reader),
+              patch("wuwa_score.scanner.PULL_BALANCES", self.path),
+              patch("wuwa_score.scanner.time") as clock):
+            clock.monotonic.side_effect = [0, 0, 10]
+            scan_live(queue.SimpleQueue(), stop, capture=lambda: (frames.pop(0), game))
+        self.assertEqual([call.args[0] for call in stop.wait.call_args_list],
+                         [0.15, 0.15, 0.15, 0.5, 0.15])
+
     def test_switch_and_exit(self):
         game = GameWindow(1, (0, 0, 1600, 900))
         bar, blank = self.bar, self.blank

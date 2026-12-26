@@ -170,6 +170,69 @@ class TestLiveEcho(unittest.TestCase):
         self.assertTrue(events[2].clear and events[2].analyzing)
         self.assertEqual(events[3].echo, echo)
 
+    def test_idle_intervals_reset_on_motion_and_focus_change(self):
+        frame, echo = sample(10, card=170)
+        other, _ = sample(10, card=400)
+        frames = [frame] * 6 + [other, None]
+        stop = Mock(is_set=lambda: not frames)
+        reader = Mock(equipped_names=(), panel_seen=True)
+        reader.read.return_value = echo
+
+        def capture():
+            image = frames.pop(0)
+            return (image, GAME) if image is not None else None
+
+        with (patch("wuwa_score.ocr.EchoReader", return_value=reader),
+              patch("wuwa_score.scanner.time") as clock):
+            clock.monotonic.side_effect = [0, 0, 3, 10]
+            scan_live(queue.SimpleQueue(), stop, capture=capture)
+        self.assertEqual([call.args[0] for call in stop.wait.call_args_list],
+                         [0.15, 0.15, 0.3, 0.5, 0.08, 0.9])
+
+    def test_cpu_start_defers_gpu_until_requested_and_reuses_model(self):
+        preference = threading.Event()
+        reader = Mock(equipped_names=(), model=object(), panel_seen=False)
+        reader.read.return_value = None
+        frame, _ = sample(10)
+        switches = [True, False, True, False]
+        stop = Mock(is_set=lambda: not switches)
+        gpu = object()
+
+        def capture():
+            if len(switches) == 4:
+                load.assert_not_called()
+            if switches.pop(0):
+                preference.set()
+            else:
+                preference.clear()
+            return frame, GAME
+
+        with (patch("wuwa_score.directml.hardware_devices", return_value=[object()]),
+              patch("wuwa_score.ocr.load_gpu_model", return_value=gpu) as load,
+              patch("wuwa_score.ocr.EchoReader", return_value=reader) as constructor):
+            scan_live(queue.SimpleQueue(), stop, capture=capture, prefer_gpu=preference)
+        constructor.assert_called_once_with()
+        load.assert_called_once_with()
+        self.assertEqual([call.args[0] for call in reader.use_model.call_args_list],
+                         [gpu, reader.model, gpu])
+
+    def test_failed_gpu_load_falls_back_once(self):
+        preference = threading.Event()
+        preference.set()
+        frames = [sample(10)[0]] * 3
+        updates = queue.SimpleQueue()
+        reader = Mock(equipped_names=(), panel_seen=False)
+        reader.read.return_value = None
+        with (patch("wuwa_score.directml.hardware_devices", return_value=[object()]),
+              patch("wuwa_score.ocr.load_gpu_model", return_value=None) as load,
+              patch("wuwa_score.ocr.EchoReader", return_value=reader) as constructor):
+            scan_live(updates, Mock(is_set=lambda: not frames),
+                      capture=lambda: (frames.pop(0), GAME), prefer_gpu=preference)
+        load.assert_called_once_with()
+        constructor.assert_called_once_with()
+        self.assertEqual(updates.get_nowait(), GpuStatus(True))
+        self.assertEqual(updates.get_nowait(), GpuStatus(False))
+
     def test_gpu_error_disables_gpu_and_retries_the_frame_on_cpu(self):
         image, echo = sample(10)
         frames = [image] * 4
@@ -182,6 +245,7 @@ class TestLiveEcho(unittest.TestCase):
         preference.set()
 
         with (patch("wuwa_score.ocr.EchoReader", return_value=reader) as constructor,
+              patch("wuwa_score.directml.hardware_devices", return_value=[object()]),
               patch("wuwa_score.ocr.load_gpu_model", return_value=gpu),
               self.assertLogs(level="ERROR")):
             scan_live(updates, stop, capture=lambda: (frames.pop(0), GAME), prefer_gpu=preference)
