@@ -272,10 +272,14 @@ class ScoreOverlay:
                                     fill=background, width=0)
             canvas.create_text(x, y, text=text, fill=color, font=face)
 
-        delta = left_score.current_score - score.current_score
-        caption = f"{template.split('（')[0]}   {delta:+.2f}"
+        caption = template.split("（")[0]
+        if score is not None:
+            delta = left_score.current_score - score.current_score
+            caption += f"   {delta:+.2f}"
         badge((left_edge + right_edge) // 2, header_y, caption, MAIN_COLOR, self.text_font, 6)
         panels = ((echo.comparison_left, left_score, left_edge, -1), (echo, score, right_edge, 1))
+        if score is None:
+            panels = panels[:1]
         for _, result, edge, direction in panels:
             grade, color = score_grade(result.current_score, limits)
             total = f"{result.current_score:.2f} 分 · {grade}"
@@ -288,7 +292,7 @@ class ScoreOverlay:
         # when detailed mode actually has substats to display.
         available = width - right_edge - margin
         detailed = mode == "详细" and (echo.sub_rows or echo.comparison_left.sub_rows)
-        points = [f"{v:.2f}" for v in (*left_score.row_scores, *score.row_scores)]
+        points = [f"{v:.2f}" for _, result, _, _ in panels for v in result.row_scores]
         for size in range(min(24, max(8, round(layout * .01))), 5, -1):
             face = font.Font(root=canvas, family=FONT, size=-size, weight="bold")
             rank_face = font.Font(root=canvas, family=FONT, size=-round(size * .8), weight="bold")

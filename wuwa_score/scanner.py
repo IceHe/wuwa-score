@@ -1,6 +1,6 @@
 """Background game capture, OCR recovery and live recognition state."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import logging
 from pathlib import Path
 
@@ -23,6 +23,7 @@ class Update:
     clear: bool = False
     game: GameWindow | None = None
     analyzing: bool = False
+    keep_left: bool = False
     pulls: Pulls | None = None
 
 
@@ -95,12 +96,12 @@ def _scan_session(updates, stop, capture, prefer_gpu):
             publish(Update("等待鸣潮切到前台"))
         return frame
 
-    def start_switch(game):
+    def start_switch(game, *, keep_left=False):
         nonlocal scored, pending, missed, retry_transition
         scored = pending = None
         missed = 0
         retry_transition = True
-        publish(Update(ANALYZING_ECHO, clear=True, game=game, analyzing=True))
+        publish(Update(ANALYZING_ECHO, clear=True, game=game, analyzing=True, keep_left=keep_left))
 
     if prefer_gpu is not None:
         try:
@@ -164,7 +165,14 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                         continue
                     observed = echo_panel_signature(image, scored.echo)
                     if echo_identity_changed(scored_signature, observed):
-                        start_switch(game)
+                        left = scored.echo.comparison_left
+                        keep_left = False
+                        if left is not None:
+                            count = len(echo_panel_signature(image, left, secondary=True).stats)
+                            keep_left = not echo_panel_changed(
+                                replace(scored_signature, stats=scored_signature.stats[-count:]),
+                                replace(observed, stats=observed.stats[-count:]))
+                        start_switch(game, keep_left=keep_left)
                     elif pending is None and not missed and not echo_panel_changed(scored_signature, observed):
                         publish(scored)
                         stop.wait(WATCH_INTERVAL)

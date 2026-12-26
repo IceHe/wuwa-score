@@ -87,11 +87,15 @@ class TestComparison(unittest.TestCase):
         scores = Mock(current_score=30.97, row_scores=(4, 1, 2, 8.10))
         other = Mock(current_score=34.58, row_scores=(4, 1, 9.64, 0))
 
-        def render(mode):
+        def render(mode, candidate=scores):
             overlay.canvas.reset_mock()
-            overlay._paint(1600, 900, echo, scores, "安娜-通用（用户指定）", mode=mode, left_score=other)
+            overlay._paint(1600, 900, echo, candidate, "安娜-通用（用户指定）", mode=mode, left_score=other)
             return {call.kwargs["text"]: call.args for call in overlay.canvas.create_text.call_args_list}
 
+        waiting = render("详细", None)
+        self.assertIn("安娜-通用", waiting)
+        self.assertIn("9.64", waiting)
+        self.assertNotIn("8.10", waiting)
         labels = render("详细")
         self.assertIn("安娜-通用   +3.61", labels)
         self.assertEqual(108, labels["34.58 分 · B"][1])

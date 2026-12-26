@@ -41,6 +41,7 @@ class ScoreWindow:
         self.root = root
         self.updates = updates
         self.echo = None
+        self.pending_left = None
         self.left_score = None
         self.pulls = None
         self.game = None
@@ -431,6 +432,10 @@ class ScoreWindow:
                 self.update_gpu_status(update)
                 continue
             self.status.set(update.status)
+            if update.keep_left and self.game == update.game and self.left_score is not None:
+                self.pending_left = (self.echo, self.left_score, self.applied_template_label)
+            elif not update.keep_left:
+                self.pending_left = None
             self.game = update.game
             self.analyzing = update.analyzing
             if update.echo is not None or update.clear:
@@ -446,6 +451,10 @@ class ScoreWindow:
             self.overlay.hide()
         elif self.pulls is not None:
             self.overlay.show(self.game, pulls=self.pulls)
+        elif self.analyzing and self.pending_left:
+            echo, left_score, template = self.pending_left
+            self.overlay.show(self.game, echo, None, template, mode=self.overlay_mode.get(),
+                              limits=self.limits, left_score=left_score)
         elif self.analyzing:
             self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
