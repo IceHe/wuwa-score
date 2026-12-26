@@ -172,6 +172,8 @@ def _mask_stat_columns(panel, width, height, origin, reference):
 
 
 class EchoReader:
+    _left_cache = None
+
     def __init__(self, model=None):
         self.model = model if model is not None else ONNXPaddleOcr(use_openvino=True, **OCR_OPTIONS)
         self.previous = {}
@@ -179,11 +181,13 @@ class EchoReader:
         self.resonator = ResonatorTracker()
 
     def reset_resonator(self):
+        self._left_cache = None
         self.resonator.reset()
 
     def use_model(self, model):
         self.model = model
         self.previous.clear()
+        self._left_cache = None
 
     def read(self, image, *, prefer_tuning=True, reference=None):
         self.panel_seen = False
@@ -228,13 +232,24 @@ class EchoReader:
                 split = width - round(layout_width * .223)
                 start = width - round(layout_width * .43)
                 if comparison_icons_visible(image):
-                    neighbour = image.crop((start, 0, split, panel.height))
-                    left = self._read_panel(neighbour, width, height, origin_x=start, tuning=False,
-                                            reference=reference.comparison_left if reference else None,
-                                            side="left")
+                    # Keep title, COST and all possible rows. Ignore animated skills,
+                    # equipment badges and the scores outside the panel.
+                    detail = image.crop((width - round(layout_width * .418), round(height * .13),
+                                         width - round(layout_width * .23), round(height * .46)))
+                    key = (image.size, detail.tobytes())
+                    if self._left_cache is not None and self._left_cache[0] == key:
+                        left = self._left_cache[1]
+                    else:
+                        neighbour = image.crop((start, 0, split, panel.height))
+                        left = self._read_panel(neighbour, width, height, origin_x=start, tuning=False,
+                                                reference=reference.comparison_left if reference else None,
+                                                side="left")
+                        self._left_cache = (key, left) if left is not None else None
                     if left is not None:
                         origin = split
                         panel = image.crop((split, 0, width, panel.height))
+            if left is None:
+                self._left_cache = None
             echo = None
             side = "right" if left else None
             if reference is not None and tuning == (reference.anchors[0].left < 0.5):

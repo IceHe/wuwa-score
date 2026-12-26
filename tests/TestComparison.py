@@ -30,11 +30,15 @@ class TestComparison(unittest.TestCase):
         right = panel([("重击", "9.4%"), ("暴击", "6.3%")])
         adjacent = [TextBox("30.0%", .22, .22, .32, .02), TextBox("100", .24, .25, .32, .02)]
 
+        left_reads = []
+
         def read(key, *_args, **_kwargs):
             if key == ("panel", False):
                 return adjacent + right
             if key == "equipped":
                 return []
+            if key == ("panel", "left"):
+                left_reads.append(key)
             return left if key[1] == "left" else right
 
         reader._read_boxes = read
@@ -44,6 +48,15 @@ class TestComparison(unittest.TestCase):
         self.assertEqual([7.5, 8.6], [row.value for row in echo.comparison_left.sub_rows])
         self.assertEqual([9.4, 6.3], [row.value for row in echo.sub_rows])
         self.assertLess(echo.comparison_left.anchors[0].left, echo.anchors[0].left)
+        switched = image.copy()
+        draw = ImageDraw.Draw(switched)
+        draw.rectangle((1300, 200, 1500, 240), fill="white")
+        draw.rectangle((945, 500, 1200, 600), fill="white")
+        self.assertIs(reader.read(switched, prefer_tuning=False).comparison_left, echo.comparison_left)
+        self.assertEqual(len(left_reads), 1)
+        draw.rectangle((1190, 255, 1210, 275), fill="white")
+        reader.read(switched, prefer_tuning=False)
+        self.assertEqual(len(left_reads), 2)
         single = replace(echo, comparison_left=None)
         self.assertNotEqual(_echo_values(single), _echo_values(echo))
         changed = image.copy()
