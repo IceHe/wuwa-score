@@ -2,14 +2,13 @@
 
 from dataclasses import dataclass, replace
 import logging
-import re
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 from onnxocr.onnx_paddleocr import ONNXPaddleOcr
 
-from .recognition import NUMBER, TextBox, clean, find_echo, find_equipped_names, missing_stat_lines, stat_region
+from .recognition import TextBox, clean, find_echo, find_equipped_names, missing_stat_lines, stat_region
 from .resonator import ResonatorTracker, selected_portrait
 
 
@@ -173,8 +172,8 @@ def _mask_stat_columns(panel, width, height, origin, reference):
 
 
 class EchoReader:
-    def __init__(self):
-        self.model = ONNXPaddleOcr(use_openvino=True, **OCR_OPTIONS)
+    def __init__(self, model=None):
+        self.model = model if model is not None else ONNXPaddleOcr(use_openvino=True, **OCR_OPTIONS)
         self.previous = {}
         self.equipped_names = ()
         self.resonator = ResonatorTracker()
@@ -228,11 +227,7 @@ class EchoReader:
                 # Split before pairing labels with numbers, even for different levels.
                 split = width - round(layout_width * .223)
                 start = width - round(layout_width * .43)
-                boxes = self._read_boxes(("panel", False), panel, height)
-                # Two right-aligned numbers near the split belong to the left panel.
-                adjacent = sum(.20 < box.center_y < .46 and .24 < box.right < .36
-                               and bool(re.fullmatch(NUMBER, box.text)) for box in boxes)
-                if adjacent >= 2 or comparison_icons_visible(image):
+                if comparison_icons_visible(image):
                     neighbour = image.crop((start, 0, split, panel.height))
                     left = self._read_panel(neighbour, width, height, origin_x=start, tuning=False,
                                             reference=reference.comparison_left if reference else None,

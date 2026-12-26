@@ -115,6 +115,8 @@ def _scan_session(updates, stop, capture, prefer_gpu):
         if requested != gpu_active:
             gpu_active = requested
             if reader is not None:
+                if not gpu_active and cpu_model is None:
+                    cpu_model = EchoReader().model
                 reader.use_model(gpu_model if gpu_active else cpu_model)
             updates.put(GpuStatus(True, active=gpu_active))
         frame = take_frame()
@@ -129,10 +131,9 @@ def _scan_session(updates, stop, capture, prefer_gpu):
             if reader is None:
                 publish(Update("正在加载 OCR 模型…"))
                 from .ocr import EchoReader, comparison_icons_visible, echo_identity_changed, echo_panel_changed, echo_panel_signature
-                reader = EchoReader()
-                cpu_model = reader.model
-                if gpu_active:
-                    reader.use_model(gpu_model)
+                reader = EchoReader(gpu_model) if gpu_active else EchoReader()
+                if not gpu_active:
+                    cpu_model = reader.model
                 # Load takes longer than one scan. Discard the pre-load frame.
                 continue
             if last_game is not None and last_game.hwnd != game.hwnd:
@@ -177,6 +178,8 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                 logging.exception("DirectML OCR failed, switching to OpenVINO CPU")
                 gpu_active = False
                 gpu_model = None
+                if cpu_model is None:
+                    cpu_model = EchoReader().model
                 reader.use_model(cpu_model)
                 updates.put(GpuStatus(False))
                 continue

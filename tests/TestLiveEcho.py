@@ -166,12 +166,13 @@ class TestLiveEcho(unittest.TestCase):
         preference = threading.Event()
         preference.set()
 
-        with (patch("wuwa_score.ocr.EchoReader", return_value=reader),
+        with (patch("wuwa_score.ocr.EchoReader", return_value=reader) as constructor,
               patch("wuwa_score.ocr.load_gpu_model", return_value=gpu),
               self.assertLogs(level="ERROR")):
             scan_live(updates, stop, capture=lambda: (frames.pop(0), GAME), prefer_gpu=preference)
 
-        self.assertEqual([args[0] for args, _ in reader.use_model.call_args_list], [gpu, cpu])
+        self.assertEqual([args for args, _ in constructor.call_args_list], [(gpu,), ()])
+        reader.use_model.assert_called_once_with(cpu)
         self.assertEqual(updates.get_nowait(), GpuStatus(True))
         self.assertEqual(updates.get_nowait(), GpuStatus(True, active=True))
         self.assertIn("OCR", updates.get_nowait().status)

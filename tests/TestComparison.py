@@ -38,6 +38,8 @@ class TestComparison(unittest.TestCase):
             return left if key[1] == "left" else right
 
         reader._read_boxes = read
+        for y in (208, 238):
+            ImageDraw.Draw(image).rectangle((950, y - 4, 960, y + 4), fill="white")
         echo = reader.read(image, prefer_tuning=False)
         self.assertEqual([7.5, 8.6], [row.value for row in echo.comparison_left.sub_rows])
         self.assertEqual([9.4, 6.3], [row.value for row in echo.sub_rows])
@@ -50,7 +52,7 @@ class TestComparison(unittest.TestCase):
                                            echo_panel_signature(changed, echo)))
         self.assertFalse(echo_panel_changed(echo_panel_signature(image, single),
                                             echo_panel_signature(changed, single)))
-        adjacent.clear()
+        ImageDraw.Draw(image).rectangle((945, 195, 966, 252), fill="black")
         self.assertIsNone(reader.read(image, prefer_tuning=False, reference=echo).comparison_left)
         # Old score badges can survive the toggle while the numbers are obscured.
         ImageDraw.Draw(image).rectangle((1190, 195, 1247, 282), fill="white")

@@ -46,8 +46,9 @@ class ScoreWindow:
         self.game = None
         self.score = None
         choices = template_names()
+        switches = dict(topmost=False, overlay_enabled=True, prefer_gpu=False)
         (self.saved_template, automatic, self.target, self.threshold,
-         mode, self.limits) = load_template_preferences(TEMPLATE_PREFERENCES)
+         mode, self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         self.overlay_mode = tk.StringVar(value=mode)
         manual_template = template or self.saved_template
         self.manual_template = manual_template if manual_template in choices else None
@@ -106,10 +107,11 @@ class ScoreWindow:
             controls, style="Score.TCheckbutton", text="自动", variable=self.auto_match,
             command=self.apply_template_preferences,
         ).grid(row=0, column=2, padx=(8, 0))
-        self.topmost = tk.BooleanVar(value=False)
+        self.topmost = tk.BooleanVar(value=switches["topmost"])
+        root.attributes("-topmost", self.topmost.get())
         ttk.Checkbutton(
             controls, style="Score.TCheckbutton", text="置顶", variable=self.topmost,
-            command=lambda: root.attributes("-topmost", self.topmost.get()),
+            command=self.toggle_topmost,
         ).grid(row=0, column=3, padx=(8, 0))
 
         self.status = tk.StringVar(value="等待鸣潮切到前台")
@@ -174,10 +176,10 @@ class ScoreWindow:
                  anchor="w").grid(row=0, column=0, sticky="ew")
         layout = tk.Frame(footer, bg=BG)
         layout.grid(row=1, column=0, sticky="ew", pady=(4, 0))
-        self.overlay_enabled = tk.BooleanVar(value=True)
+        self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
         ttk.Checkbutton(
             layout, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
-            command=self.refresh_overlay,
+            command=self.toggle_overlay,
         ).pack(side="left")
         modes = ttk.Combobox(layout, values=MODES, state="readonly", width=6,
                              textvariable=self.overlay_mode)
@@ -200,7 +202,9 @@ class ScoreWindow:
 
         gpu_controls = tk.Frame(content, background=BG)
         gpu_controls.grid(row=6, column=0, sticky="ew", pady=(5, 0))
-        self.gpu_selected = tk.BooleanVar(value=False)
+        self.gpu_selected = tk.BooleanVar(value=switches["prefer_gpu"])
+        if self.gpu_selected.get():
+            self.prefer_gpu.set()
         self.gpu_status = tk.StringVar(value="正在检测 GPU…")
         self.gpu_button = ttk.Checkbutton(
             gpu_controls, style="Score.TCheckbutton", text="优先使用 GPU",
@@ -294,15 +298,29 @@ class ScoreWindow:
         self.threshold_input.set(f"{self.threshold:g}")
         self.apply_template_preferences()
 
+    def toggle_topmost(self):
+        self.root.attributes("-topmost", self.topmost.get())
+        self.save_preferences()
+
+    def toggle_overlay(self):
+        self.refresh_overlay()
+        self.save_preferences()
+
     def apply_template_preferences(self):
-        try:
-            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match.get(),
-                                      self.target, self.threshold, self.overlay_mode.get(), self.limits)
-        except OSError:
-            logging.exception("Could not save scoring template preferences")
+        self.save_preferences()
         self.render()
 
+    def save_preferences(self):
+        try:
+            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match.get(),
+                                      self.target, self.threshold, self.overlay_mode.get(), self.limits,
+                                      topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
+                                      prefer_gpu=self.gpu_selected.get())
+        except OSError:
+            logging.exception("Could not save scoring template preferences")
+
     def select_gpu(self):
+        self.save_preferences()
         if self.gpu_selected.get():
             self.prefer_gpu.set()
         else:
@@ -314,7 +332,6 @@ class ScoreWindow:
             self.gpu_status.set("OCR · GPU" if status.active else "OCR · CPU")
         else:
             self.prefer_gpu.clear()
-            self.gpu_selected.set(False)
             self.gpu_button.state(["disabled"])
             self.gpu_status.set("GPU 不可用 · 使用 CPU")
 

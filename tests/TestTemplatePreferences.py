@@ -27,6 +27,19 @@ class TestTemplatePreferences(unittest.TestCase):
         self.path = Path(directory) / "cache" / "score-preferences.json"
         self.enterContext(patch.object(app, "TEMPLATE_PREFERENCES", self.path))
 
+    def test_restore_switches_before_scanner_starts(self):
+        with score_window() as window:
+            window.topmost.set(True)
+            window.toggle_topmost()
+            window.overlay_enabled.set(False)
+            window.toggle_overlay()
+            window.gpu_selected.set(True)
+            window.select_gpu()
+        with score_window() as window:
+            self.assertTrue(window.root.attributes("-topmost"))
+            self.assertFalse(window.overlay_enabled.get())
+            self.assertTrue(window.prefer_gpu.is_set())
+
     def test_unmatched_echo_uses_last_match_until_a_new_role_is_recognized(self):
         echo = Echo(3, (), (StatRow("暴击", 10.5, "10.5%"),))
         with score_window() as window:
