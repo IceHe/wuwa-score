@@ -144,8 +144,8 @@ class ScoreOverlay:
         self.text_font = None
 
     def show(self, game, echo=None, score=None, template=None, *, status=None, pulls=None,
-             mode="详细", limits=DEFAULT_LIMITS):
-        state = (game, echo, score, template, status, pulls, mode, limits)
+             mode="详细", limits=DEFAULT_LIMITS, left_score=None):
+        state = (game, echo, score, template, status, pulls, mode, limits, left_score)
         if self.drawn == state:
             return
         if status is None and pulls is None and (echo is None or not echo.anchors):
@@ -160,7 +160,7 @@ class ScoreOverlay:
             paint_pull_table(self.canvas, (width - table_width) // 2, round(height * .095),
                              table_width, pulls, compact=True)
         else:
-            self._paint(width, height, echo, score, template, status, mode, limits)
+            self._paint(width, height, echo, score, template, status, mode, limits, left_score)
         if self.drawn is None:
             self.window.deiconify()
         # SetWindowPos accepts absolute positions on displays with negative
@@ -180,7 +180,7 @@ class ScoreOverlay:
             self.window.withdraw()
             self.drawn = None
 
-    def _paint(self, width, height, echo, score, template, status=None, mode="详细", limits=DEFAULT_LIMITS):
+    def _paint(self, width, height, echo, score, template, status=None, mode="详细", limits=DEFAULT_LIMITS, left_score=None):
         self.canvas.delete("all")
         size = max(12, min(24, round(height * 0.019)))
         self.text_font = font.Font(root=self.canvas, family=FONT, size=-size, weight="bold")
@@ -190,6 +190,9 @@ class ScoreOverlay:
             summary = [(line, MAIN_COLOR if index == 0 else WHITE)
                        for index, line in enumerate(status.splitlines())]
             self._paint_summary(width, height, summary, line_height, padding)
+            return
+        if left_score is not None and echo.comparison_left is not None:
+            self._paint_comparison(width, height, echo, score, left_score, template, mode, limits)
             return
         grade, grade_color = score_grade(score.current_score, limits)
         current = f"{score.current_score:.2f} 分 · {grade}"
@@ -250,6 +253,54 @@ class ScoreOverlay:
             (template, WHITE),
         )
         self._paint_summary(width, height, summary, line_height, padding)
+
+    def _paint_comparison(self, width, height, echo, score, left_score, template, mode, limits):
+        layout = min(width, height * 16 / 9)
+        center = round(width - layout * .55)
+        half = round(layout * .12)
+        top = round(height * .13)
+        size = max(8, min(24, round(layout * .0105)))
+        self.text_font = font.Font(root=self.canvas, family=FONT, size=-size, weight="bold")
+        step = self.text_font.metrics("linespace") + max(3, size // 3)
+
+        def cells(item, result):
+            data = {}
+            for index, (row, points) in enumerate(zip(item.main_rows + item.sub_rows, result.row_scores)):
+                main = index < len(item.main_rows)
+                tier = None if main else substat_tier(row.stat_name, row.value)
+                prefix = f"{tier[0]}档  " if tier and mode == "详细" else ""
+                data[main, row.stat_name] = f"{prefix}{points:.2f}"
+            return data
+
+        left = cells(echo.comparison_left, left_score)
+        right = cells(echo, score)
+        keys = sorted(dict.fromkeys((*left, *right)), key=lambda key: not key[0]) if mode != "极简" else []
+        canvas = self.canvas
+        canvas.create_rectangle(center - half, top, center + half, top + step * (3 + len(keys)),
+                                fill=BACKGROUND, width=0)
+
+        def label(x, line, text, color=WHITE):
+            canvas.create_text(x, top + round((line + .5) * step), text=text, fill=color, font=self.text_font)
+
+        label(center, 0, template.split("（")[0], MAIN_COLOR)
+        offset = round(half * .68)
+        for x, title, result in ((center - offset, "左侧", left_score), (center + offset, "右侧", score)):
+            grade, color = score_grade(result.current_score, limits)
+            label(x, 1, title, TIER_COLOR)
+            label(x, 2, f"{result.current_score:.2f} · {grade}", color)
+        delta = score.current_score - left_score.current_score
+        label(center, 1, "右 − 左", TIER_COLOR)
+        label(center, 2, f"{delta:+.2f}", HIGH_TIER_COLOR)
+        for line, key in enumerate(keys, 3):
+            main, name = key
+            y = top + line * step
+            if line % 2:
+                canvas.create_rectangle(center - half, y, center + half, y + step, fill="#1C2B3C", width=0)
+            if main and (False, name) in keys:
+                name += "（主）"
+            label(center, line, name, MAIN_COLOR if main else TIER_COLOR)
+            label(center - offset, line, left.get(key, "—"))
+            label(center + offset, line, right.get(key, "—"))
 
     def _paint_summary(self, width, height, summary, line_height, padding):
         summary_width = max(self.text_font.measure(text) for text, _ in summary) + padding * 4

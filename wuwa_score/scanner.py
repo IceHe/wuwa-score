@@ -34,10 +34,14 @@ class GpuStatus:
 
 def _echo_values(echo):
     return (echo.cost, echo.equipped_names, echo.context_role_id,
+            _echo_values(echo.comparison_left) if echo.comparison_left else None,
             tuple((row.stat_name, row.value) for row in echo.main_rows + echo.sub_rows))
 
 
 def _missing_rows(candidate, reference):
+    if candidate.comparison_left and reference.comparison_left:
+        if _missing_rows(candidate.comparison_left, reference.comparison_left):
+            return True
     if len(candidate.sub_rows) >= len(reference.sub_rows):
         return False
     # A shorter detail panel moves the skill heading upward. A row that

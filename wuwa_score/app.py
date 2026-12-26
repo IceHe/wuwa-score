@@ -41,6 +41,7 @@ class ScoreWindow:
         self.root = root
         self.updates = updates
         self.echo = None
+        self.left_score = None
         self.pulls = None
         self.game = None
         self.score = None
@@ -432,7 +433,7 @@ class ScoreWindow:
             self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
             self.overlay.show(self.game, self.echo, self.score, self.applied_template_label,
-                              mode=self.overlay_mode.get(), limits=self.limits)
+                              mode=self.overlay_mode.get(), limits=self.limits, left_score=self.left_score)
         else:
             self.overlay.hide()
 
@@ -478,6 +479,11 @@ class ScoreWindow:
         )
         score = calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows,
                                      target=self.target, threshold=self.threshold)
+        left = echo.comparison_left
+        self.left_score = calculate_echo_score(
+            template, left.cost, left.main_rows, left.sub_rows,
+            target=self.target, threshold=self.threshold,
+        ) if left else None
         self.forecast.set(f"≥ {score.target:g} 分  {format_probability(score.target_probability)}"
                           f"    ·    期望 {score.expected_score:.2f}")
         self.advice.set(score.advice)

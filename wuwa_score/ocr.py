@@ -2,13 +2,14 @@
 
 from dataclasses import dataclass, replace
 import logging
+import re
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 from onnxocr.onnx_paddleocr import ONNXPaddleOcr
 
-from .recognition import TextBox, clean, find_echo, find_equipped_names, missing_stat_lines, stat_region
+from .recognition import NUMBER, TextBox, clean, find_echo, find_equipped_names, missing_stat_lines, stat_region
 from .resonator import ResonatorTracker, selected_portrait
 
 
@@ -77,7 +78,7 @@ def _selected_card(image):
     return cards[0] if len(cards) == 1 else None
 
 
-def echo_panel_signature(image, echo):
+def echo_panel_signature(image, echo, *, secondary=False):
     width, height = image.size
     label_left, label_right, value_left, value_right = _stat_columns(width, height, echo)
     layout_width = min(width, height * 16 / 9)
@@ -103,8 +104,14 @@ def echo_panel_signature(image, echo):
         box = echo.title
         title = _text_signature(image, (box.x * width, box.y * height,
                                         box.right * width, (box.y + box.height) * height))
-    return PanelSignature(tuple(_text_signature(image, region) for region in regions),
-                          title, None if tuning else _selected_card(image))
+    stats = tuple(_text_signature(image, region) for region in regions)
+    if echo.comparison_left is not None:
+        stats += echo_panel_signature(image, echo.comparison_left, secondary=True).stats
+    elif not tuning and not secondary:
+        # A comparison can open without changing the selected Echo.
+        stats += (_text_signature(image, (width - .41 * layout_width, height * .21,
+                                          width - .32 * layout_width, height * .28)),)
+    return PanelSignature(stats, title, None if tuning or secondary else _selected_card(image))
 
 
 def echo_identity_changed(before, after):
@@ -201,13 +208,32 @@ class EchoReader:
             else:
                 origin = right_edge
                 panel = image.crop((right_edge, 0, width, round(height * 0.83)))
+            left = None
+            if not tuning:
+                # The normal detail crop includes the neighbouring value column.
+                # Split before pairing labels with numbers, even for different levels.
+                split = width - round(layout_width * .223)
+                start = width - round(layout_width * .43)
+                boxes = self._read_boxes(("panel", False), panel, height)
+                # Two right-aligned numbers near the split belong to the left panel.
+                adjacent = sum(.20 < box.center_y < .46 and .24 < box.right < .36
+                               and bool(re.fullmatch(NUMBER, box.text)) for box in boxes)
+                if adjacent >= 2 or (reference and reference.comparison_left):
+                    neighbour = image.crop((start, 0, split, panel.height))
+                    left = self._read_panel(neighbour, width, height, origin_x=start, tuning=False,
+                                            reference=reference.comparison_left if reference else None,
+                                            side="left")
+                    if left is not None:
+                        origin = split
+                        panel = image.crop((split, 0, width, panel.height))
             echo = None
+            side = "right" if left else None
             if reference is not None and tuning == (reference.anchors[0].left < 0.5):
                 masked = _mask_stat_columns(panel, width, height, origin, reference)
                 echo = self._read_panel(masked, width, height, origin_x=origin, tuning=tuning,
-                                        reference=reference)
+                                        reference=reference, side=side)
             if echo is None or (reference is not None and len(echo.sub_rows) < len(reference.sub_rows)):
-                full = self._read_panel(panel, width, height, origin_x=origin, tuning=tuning)
+                full = self._read_panel(panel, width, height, origin_x=origin, tuning=tuning, side=side)
                 if echo is None or (full is not None and len(full.sub_rows) > len(echo.sub_rows)):
                     echo = full
             if echo is None:
@@ -222,7 +248,7 @@ class EchoReader:
             else:
                 context_role = self.resonator.slot_role
                 self.resonator.missed = 0
-            return replace(echo, equipped_names=self.equipped_names, context_role_id=context_role)
+            return replace(echo, comparison_left=left, equipped_names=self.equipped_names, context_role_id=context_role)
         self.equipped_names = ()
         self.resonator.missing()
         return None
@@ -232,8 +258,8 @@ class EchoReader:
         return {box.text for box in self._read_boxes("resonator-header", header, image.height,
                                                      scale=max(1, 720 / image.height))}
 
-    def _read_panel(self, panel, width, height, *, origin_x, tuning, reference=None):
-        boxes = self._read_boxes(("panel", tuning), panel, height)
+    def _read_panel(self, panel, width, height, *, origin_x, tuning, reference=None, side=None):
+        boxes = self._read_boxes(("panel", side or tuning), panel, height)
         region = stat_region(boxes, tuning=tuning)
         if region is None or region[1] <= region[0]:
             return None
@@ -262,7 +288,7 @@ class EchoReader:
             start = round(height * (top - 0.01))
             end = min(panel.height, round(height * (bottom + 0.01)))
             stats = panel.crop((0, start, panel.width, end))
-            detailed = self._read_boxes(("stats", tuning), stats, height, top=start, scale=1.5)
+            detailed = self._read_boxes(("stats", side or tuning), stats, height, top=start, scale=1.5)
             context = [box for box in boxes if not top <= box.center_y < bottom]
             reread = find_echo(context + detailed, tuning=tuning, region=region)
             if reread is not None and (echo is None or len(reread.sub_rows) > len(echo.sub_rows)):

@@ -73,6 +73,7 @@ class Echo:
     title: TextBox | None = None
     stat_end: float | None = None
     context_role_id: str | None = None
+    comparison_left: "Echo | None" = None
 
     @property
     def equipped_template(self):
