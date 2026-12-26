@@ -274,7 +274,7 @@ class ScoreOverlay:
 
         caption = template.split("（")[0]
         if score is not None:
-            delta = left_score.current_score - score.current_score
+            delta = score.current_score - left_score.current_score
             caption += f"   {delta:+.2f}"
         badge((left_edge + right_edge) // 2, header_y, caption, MAIN_COLOR, self.text_font, 6)
         panels = ((echo.comparison_left, left_score, left_edge, -1), (echo, score, right_edge, 1))

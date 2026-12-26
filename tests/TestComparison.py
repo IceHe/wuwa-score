@@ -97,7 +97,7 @@ class TestComparison(unittest.TestCase):
         self.assertIn("9.64", waiting)
         self.assertNotIn("8.10", waiting)
         labels = render("详细")
-        self.assertIn("安娜-通用   +3.61", labels)
+        self.assertIn("安娜-通用   -3.61", labels)
         self.assertEqual(108, labels["34.58 分 · B"][1])
         self.assertLess(labels["34.58 分 · B"][0], labels["30.97 分 · B"][0])
         self.assertLess(labels["9.64"][0], 936)
