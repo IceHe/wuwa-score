@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw
 
-from wuwa_score.ocr import EchoReader, echo_panel_changed, echo_panel_signature
+from wuwa_score.ocr import EchoReader, comparison_icons_visible, echo_panel_changed, echo_panel_signature
 from wuwa_score.overlay import ScoreOverlay
 from wuwa_score.recognition import TextBox, find_echo
 from wuwa_score.scanner import _echo_values
@@ -51,7 +51,14 @@ class TestComparison(unittest.TestCase):
         self.assertFalse(echo_panel_changed(echo_panel_signature(image, single),
                                             echo_panel_signature(changed, single)))
         adjacent.clear()
-        self.assertIsNone(reader.read(image, prefer_tuning=False).comparison_left)
+        self.assertIsNone(reader.read(image, prefer_tuning=False, reference=echo).comparison_left)
+        # Old score badges can survive the toggle while the numbers are obscured.
+        ImageDraw.Draw(image).rectangle((1190, 195, 1247, 282), fill="white")
+        self.assertFalse(comparison_icons_visible(image))
+        for y in (208, 238):
+            ImageDraw.Draw(image).rectangle((950, y - 4, 960, y + 4), fill="white")
+        self.assertTrue(comparison_icons_visible(image))
+        self.assertIsNotNone(reader.read(image, prefer_tuning=False, reference=single).comparison_left)
 
     @patch("wuwa_score.overlay.font.Font")
     def test_overlay_follows_each_panel_in_game_order(self, font):

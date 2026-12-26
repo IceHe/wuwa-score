@@ -128,7 +128,7 @@ def _scan_session(updates, stop, capture, prefer_gpu):
         try:
             if reader is None:
                 publish(Update("正在加载 OCR 模型…"))
-                from .ocr import EchoReader, echo_identity_changed, echo_panel_changed, echo_panel_signature
+                from .ocr import EchoReader, comparison_icons_visible, echo_identity_changed, echo_panel_changed, echo_panel_signature
                 reader = EchoReader()
                 cpu_model = reader.model
                 if gpu_active:
@@ -154,6 +154,13 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                 if game != scored.game:
                     start_switch(game)
                 else:
+                    # The selected card and right stats can stay identical across toggles.
+                    # Clear old badges before reading the newly exposed value column.
+                    if scored.echo.anchors[0].left > .5 and (
+                            comparison_icons_visible(image) != (scored.echo.comparison_left is not None)):
+                        start_switch(game)
+                        stop.wait(WATCH_INTERVAL)
+                        continue
                     observed = echo_panel_signature(image, scored.echo)
                     if echo_identity_changed(scored_signature, observed):
                         start_switch(game)

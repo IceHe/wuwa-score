@@ -78,6 +78,20 @@ def _selected_card(image):
     return cards[0] if len(cards) == 1 else None
 
 
+def comparison_icons_visible(image):
+    # Both main stat icons stay visible when the previous overlay covers the values.
+    width, height = image.size
+    layout_width = min(width, height * 16 / 9)
+    for y in (.231, .264):
+        area = image.crop((round(width - .41 * layout_width), round((y - .012) * height),
+                           round(width - .396 * layout_width), round((y + .012) * height)))
+        rgb = np.asarray(area.convert("RGB"))
+        bright = (rgb.min(axis=2) > 150) & (np.ptp(rgb, axis=2) < 35)
+        if bright.mean() < .065:
+            return False
+    return True
+
+
 def echo_panel_signature(image, echo, *, secondary=False):
     width, height = image.size
     label_left, label_right, value_left, value_right = _stat_columns(width, height, echo)
@@ -218,7 +232,7 @@ class EchoReader:
                 # Two right-aligned numbers near the split belong to the left panel.
                 adjacent = sum(.20 < box.center_y < .46 and .24 < box.right < .36
                                and bool(re.fullmatch(NUMBER, box.text)) for box in boxes)
-                if adjacent >= 2 or (reference and reference.comparison_left):
+                if adjacent >= 2 or comparison_icons_visible(image):
                     neighbour = image.crop((start, 0, split, panel.height))
                     left = self._read_panel(neighbour, width, height, origin_x=start, tuning=False,
                                             reference=reference.comparison_left if reference else None,
