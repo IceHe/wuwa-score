@@ -256,51 +256,59 @@ class ScoreOverlay:
 
     def _paint_comparison(self, width, height, echo, score, left_score, template, mode, limits):
         layout = min(width, height * 16 / 9)
-        center = round(width - layout * .55)
-        half = round(layout * .12)
-        top = round(height * .13)
-        size = max(8, min(24, round(layout * .0105)))
-        self.text_font = font.Font(root=self.canvas, family=FONT, size=-size, weight="bold")
-        step = self.text_font.metrics("linespace") + max(3, size // 3)
-
-        def cells(item, result):
-            data = {}
-            for index, (row, points) in enumerate(zip(item.main_rows + item.sub_rows, result.row_scores)):
-                main = index < len(item.main_rows)
-                tier = None if main else substat_tier(row.stat_name, row.value)
-                prefix = f"{tier[0]}档  " if tier and mode == "详细" else ""
-                data[main, row.stat_name] = f"{prefix}{points:.2f}"
-            return data
-
-        left = cells(echo.comparison_left, left_score)
-        right = cells(echo, score)
-        keys = sorted(dict.fromkeys((*left, *right)), key=lambda key: not key[0]) if mode != "极简" else []
+        # The two panels meet at the split used by EchoReader. Keep all
+        # annotations outside the game's stat rows, including the value column.
+        left_edge = round(width - layout * .415)
+        right_edge = max(round(width - layout * .032),
+                         max(round((a.value_right or 0) * width) for a in echo.anchors) + 2)
+        margin = max(2, round(layout * .002))
+        header_y = round(height * .12)
         canvas = self.canvas
-        canvas.create_rectangle(center - half, top, center + half, top + step * (3 + len(keys)),
-                                fill=BACKGROUND, width=0)
 
-        def label(x, line, text, color=WHITE):
-            canvas.create_text(x, top + round((line + .5) * step), text=text, fill=color, font=self.text_font)
+        def badge(x, y, text, color, face, pad, background=BACKGROUND):
+            half_w = face.measure(text) // 2 + pad
+            half_h = face.metrics("linespace") // 2 + 1
+            canvas.create_rectangle(x - half_w, y - half_h, x + half_w, y + half_h,
+                                    fill=background, width=0)
+            canvas.create_text(x, y, text=text, fill=color, font=face)
 
-        label(center, 0, template.split("（")[0], MAIN_COLOR)
-        offset = round(half * .68)
-        for x, title, result in ((center - offset, "左侧", left_score), (center + offset, "右侧", score)):
-            grade, color = score_grade(result.current_score, limits)
-            label(x, 1, title, TIER_COLOR)
-            label(x, 2, f"{result.current_score:.2f} · {grade}", color)
         delta = score.current_score - left_score.current_score
-        label(center, 1, "右 − 左", TIER_COLOR)
-        label(center, 2, f"{delta:+.2f}", HIGH_TIER_COLOR)
-        for line, key in enumerate(keys, 3):
-            main, name = key
-            y = top + line * step
-            if line % 2:
-                canvas.create_rectangle(center - half, y, center + half, y + step, fill="#1C2B3C", width=0)
-            if main and (False, name) in keys:
-                name += "（主）"
-            label(center, line, name, MAIN_COLOR if main else TIER_COLOR)
-            label(center - offset, line, left.get(key, "—"))
-            label(center + offset, line, right.get(key, "—"))
+        caption = f"{template.split('（')[0]}   右 − 左 {delta:+.2f}"
+        badge((left_edge + right_edge) // 2, header_y, caption, MAIN_COLOR, self.text_font, 6)
+        panels = ((echo.comparison_left, left_score, left_edge, -1), (echo, score, right_edge, 1))
+        for _, result, edge, direction in panels:
+            grade, color = score_grade(result.current_score, limits)
+            total = f"{result.current_score:.2f} 分 · {grade}"
+            x = edge + direction * (round(layout * .017) - self.text_font.measure(total) // 2)
+            badge(x, header_y, total, color, self.text_font, 5)
+        if mode == "极简":
+            return
+
+        # Use equal widths on both sides. Reserve a compact rank chip only
+        # when detailed mode actually has substats to display.
+        available = width - right_edge - margin
+        detailed = mode == "详细" and (echo.sub_rows or echo.comparison_left.sub_rows)
+        points = [f"{v:.2f}" for v in (*left_score.row_scores, *score.row_scores)]
+        for size in range(min(24, max(8, round(layout * .01))), 5, -1):
+            face = font.Font(root=canvas, family=FONT, size=-size, weight="bold")
+            rank_face = font.Font(root=canvas, family=FONT, size=-round(size * .8), weight="bold")
+            rank_width = rank_face.measure("8") + 5 if detailed else 0
+            column = max(face.measure(text) for text in points) + 4
+            if column + rank_width <= available:
+                break
+
+        for item, result, edge, direction in panels:
+            x = edge + direction * (column // 2)
+            rows = item.main_rows + item.sub_rows
+            for index, (row, anchor, value) in enumerate(zip(rows, item.anchors, result.row_scores)):
+                y = round(anchor.center_y * height)
+                main = index < len(item.main_rows)
+                badge(x, y, f"{value:.2f}", MAIN_COLOR if main else WHITE, face, 2)
+                if detailed and not main and (tier := substat_tier(row.stat_name, row.value)):
+                    rank, count = tier
+                    color = HIGH_TIER_COLOR if rank == count else LOW_TIER_COLOR if rank == 1 else TIER_COLOR
+                    rank_x = edge + direction * (column + rank_width // 2)
+                    badge(rank_x, y, str(rank), BACKGROUND, rank_face, 2, color)
 
     def _paint_summary(self, width, height, summary, line_height, padding):
         summary_width = max(self.text_font.measure(text) for text, _ in summary) + padding * 4

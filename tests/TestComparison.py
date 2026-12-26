@@ -54,8 +54,9 @@ class TestComparison(unittest.TestCase):
         self.assertIsNone(reader.read(image, prefer_tuning=False).comparison_left)
 
     @patch("wuwa_score.overlay.font.Font")
-    def test_overlay_aligns_stats_and_shows_right_minus_left(self, font):
+    def test_overlay_follows_each_panel_in_game_order(self, font):
         font.return_value.metrics.return_value = 22
+        font.return_value.measure.side_effect = lambda text: len(text) * 8
         left = find_echo(panel([("暴击", "7.5%"), ("重击", "8.6%")]), tuning=False)
         right = find_echo(panel([("重击", "9.4%"), ("暴击", "6.3%")]), tuning=False)
         echo = replace(right, comparison_left=left)
@@ -70,10 +71,13 @@ class TestComparison(unittest.TestCase):
             return {call.kwargs["text"]: call.args for call in overlay.canvas.create_text.call_args_list}
 
         labels = render("详细")
-        self.assertIn("-3.61", labels)
-        self.assertIn("安娜-通用", labels)
-        for points in ("9.64", "8.10"):
-            x, y = next(pos for text, pos in labels.items() if text.endswith(points))
-            self.assertEqual(y, labels["暴击"][1])
-            self.assertTrue(500 < x < 930)
-        self.assertNotIn("暴击", render("极简"))
+        self.assertIn("安娜-通用   右 − 左 -3.61", labels)
+        self.assertEqual(108, labels["34.58 分 · B"][1])
+        self.assertLess(labels["34.58 分 · B"][0], labels["30.97 分 · B"][0])
+        self.assertLess(labels["9.64"][0], 936)
+        self.assertGreater(labels["8.10"][0], 1547)
+        self.assertEqual(round(left.anchors[2].center_y * 900), labels["9.64"][1])
+        self.assertEqual(round(right.anchors[3].center_y * 900), labels["8.10"][1])
+        self.assertIn("3", labels)
+        self.assertNotIn("3", render("标准"))
+        self.assertNotIn("8.10", render("极简"))
