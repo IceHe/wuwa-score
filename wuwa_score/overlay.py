@@ -273,7 +273,7 @@ class ScoreOverlay:
             canvas.create_text(x, y, text=text, fill=color, font=face)
 
         delta = left_score.current_score - score.current_score
-        caption = f"{delta:+.2f}"
+        caption = f"{template.split('（')[0]}   {delta:+.2f}"
         badge((left_edge + right_edge) // 2, header_y, caption, MAIN_COLOR, self.text_font, 6)
         panels = ((echo.comparison_left, left_score, left_edge, -1), (echo, score, right_edge, 1))
         for _, result, edge, direction in panels:

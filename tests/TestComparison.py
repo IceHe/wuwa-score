@@ -71,7 +71,7 @@ class TestComparison(unittest.TestCase):
             return {call.kwargs["text"]: call.args for call in overlay.canvas.create_text.call_args_list}
 
         labels = render("详细")
-        self.assertIn("+3.61", labels)
+        self.assertIn("安娜-通用   +3.61", labels)
         self.assertEqual(108, labels["34.58 分 · B"][1])
         self.assertLess(labels["34.58 分 · B"][0], labels["30.97 分 · B"][0])
         self.assertLess(labels["9.64"][0], 936)
