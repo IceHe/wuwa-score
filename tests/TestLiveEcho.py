@@ -155,6 +155,21 @@ class TestLiveEcho(unittest.TestCase):
         self.assertEqual(updates.get_nowait().echo, echo)
         self.assertTrue(updates.empty())
 
+    def test_visible_panel_with_missing_rows_reports_partial_then_recovers(self):
+        frame, echo = sample(10, card=170)
+        covered, _ = sample(14, card=170)
+        frames = [frame] * 3 + [covered] * 6 + [frame] * 2
+        updates = queue.SimpleQueue()
+        reader = Mock(equipped_names=(), panel_seen=True)
+        reader.read.side_effect = [echo] + [None] * 6 + [echo]
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(updates, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(0), GAME))
+        events = list(updates.get_nowait() for _ in range(updates.qsize()))
+        self.assertEqual(len(events), 4)
+        self.assertEqual(events[2].status, PARTIAL_ECHO)
+        self.assertTrue(events[2].clear and events[2].analyzing)
+        self.assertEqual(events[3].echo, echo)
+
     def test_gpu_error_disables_gpu_and_retries_the_frame_on_cpu(self):
         image, echo = sample(10)
         frames = [image] * 4

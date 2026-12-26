@@ -190,7 +190,9 @@ def default_template():
     return _catalog.default
 
 
-def format_template_label(name, *, automatic=False, user_specified=False):
+def format_template_label(name, *, automatic=False, reused=False, user_specified=False):
+    if reused:
+        return f"{name}（沿用上次）"
     if automatic:
         return f"{name}（自动匹配）"
     if user_specified:

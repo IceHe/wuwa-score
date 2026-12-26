@@ -172,6 +172,10 @@ class ConveneReader:
                 self.reset()
             return self.balances or Pulls()
 
+        if self.account is not None and account != self.account:
+            # A missing ID or banner fade on the next frame must not revive old balances.
+            self.reset()
+            self.balances = Pulls()
         self.unknown = 0
         values = {}
         for name in ("lunite", "astrite", "ticket"):

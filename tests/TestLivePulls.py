@@ -55,6 +55,8 @@ class TestLivePulls(unittest.TestCase):
         self.assertEqual(read(first, role, "60"), Pulls(160, 0, 6))
         self.assertEqual(read(first, role, "?"), Pulls(160, 0, 6))
         self.assertEqual(read(second, weapon, "2"), Pulls())
+        self.assertEqual(read("", weapon, "2"), Pulls())
+        self.assertEqual(read(second, weapon, "2"), Pulls())
         self.assertNotIn(second, json.loads(self.path.read_text()))
         self.assertEqual(read(second, weapon, "2"), Pulls(160, 0, None, 2))
         self.assertEqual(read("", role, "20"), Pulls(160, 0, None, 2))

@@ -55,14 +55,14 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             window.echo = echo
             window.render()
-            self.assertEqual("丽贝卡-通用（自动匹配）", window.applied_template_label)
+            self.assertEqual("丽贝卡-通用（沿用上次）", window.applied_template_label)
             self.assertEqual(calculate_echo_score("丽贝卡-通用", 3, (), echo.sub_rows), window.score)
 
             window.echo = Echo(3, (), (), equipped_names=("露西",), context_role_id="1308")
             window.render()
             window.echo = echo
             window.render()
-            self.assertEqual("露西-通用（自动匹配）", window.applied_template_label)
+            self.assertEqual("露西-通用（沿用上次）", window.applied_template_label)
             self.assertFalse(self.path.exists())
 
     def test_grades_and_boundaries(self):

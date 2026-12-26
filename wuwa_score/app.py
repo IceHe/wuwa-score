@@ -500,7 +500,8 @@ class ScoreWindow:
         automatic_template = self.last_matched_template if automatic else None
         template = automatic_template or self.manual_template or default_template()
         self.applied_template_label = format_template_label(
-            template, automatic=automatic_template is not None,
+            template, automatic=matched is not None,
+            reused=automatic_template is not None and matched is None,
             user_specified=self.manual_template is not None or not automatic,
         )
         score = calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows,

@@ -238,6 +238,10 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                 retry_transition = False
                 stop.wait(WATCH_INTERVAL)
                 continue
+            if reader.panel_seen is True:
+                publish(Update(PARTIAL_ECHO, clear=True, game=game, analyzing=True))
+                stop.wait(WATCH_INTERVAL)
+                continue
             publish(Update("请打开声骸详情、强化或唤取页面", clear=True))
             stop.wait(SEARCH_INTERVAL)
             continue
