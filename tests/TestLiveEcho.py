@@ -67,14 +67,14 @@ class TestLiveEcho(unittest.TestCase):
     def test_switch_clears_previous_score_and_discards_an_overtaken_result(self):
         first, second, third = (sample(value, card=card)
                                 for value, card in ((10, 170), (14, 286), (19, 402)))
-        frames = [first, first, first, first, second, third, third, third]
+        frames = [first, first, first, first, second, third, third, third, third]
         updates = queue.SimpleQueue()
         stop = Mock(is_set=lambda: not frames)
         reader = Mock(equipped_names=())
 
         def read(image, *, prefer_tuning, reference):
             echo = next(echo for pixels, echo in (first, second, third) if pixels is image)
-            if image is second[0]:
+            if image is third[0]:
                 self.assertIn("OCR", updates.get_nowait().status)
                 self.assertEqual(updates.get_nowait().echo, first[1])
                 pending = updates.get_nowait()
@@ -89,7 +89,7 @@ class TestLiveEcho(unittest.TestCase):
         with patch("wuwa_score.ocr.EchoReader", return_value=reader):
             scan_live(updates, stop, capture=capture)
 
-        self.assertEqual(reader.read.call_count, 3)
+        self.assertEqual([call.args[0] for call in reader.read.call_args_list], [first[0], third[0]])
         self.assertEqual(updates.get_nowait().echo, third[1])
         self.assertTrue(updates.empty())
 

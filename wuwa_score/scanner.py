@@ -11,6 +11,7 @@ from .recognition import Echo
 PULL_BALANCES = Path(__file__).resolve().parents[1] / "cache" / "convene-balances.json"
 ANALYZING_ECHO = "正在分析新声骸…"
 PARTIAL_ECHO = "部分词条暂未识别"
+CARD_SETTLE_INTERVAL = 0.08
 WATCH_INTERVAL = 0.15
 SEARCH_INTERVAL = 0.5
 OCCLUSION_GRACE_FRAMES = 5
@@ -77,6 +78,7 @@ def _scan_session(updates, stop, capture, prefer_gpu):
     missed = 0
     prefer_tuning = False
     retry_transition = False
+    settling = None
     last_game = None
     convene = ConveneReader(PULL_BALANCES)
 
@@ -122,6 +124,7 @@ def _scan_session(updates, stop, capture, prefer_gpu):
             updates.put(GpuStatus(True, active=gpu_active))
         frame = take_frame()
         if frame is None:
+            settling = None
             convene.reset()
             retry_transition = False
             pending = None
@@ -131,7 +134,8 @@ def _scan_session(updates, stop, capture, prefer_gpu):
         try:
             if reader is None:
                 publish(Update("正在加载 OCR 模型…"))
-                from .ocr import EchoReader, comparison_icons_visible, echo_identity_changed, echo_panel_changed, echo_panel_signature
+                from .ocr import (EchoReader, _selected_card, comparison_icons_visible, echo_identity_changed,
+                                  echo_panel_changed, echo_panel_signature)
                 reader = EchoReader(gpu_model) if gpu_active else EchoReader()
                 if not gpu_active:
                     cpu_model = reader.model
@@ -142,6 +146,17 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                 reader.reset_resonator()
                 reader.equipped_names = ()
             last_game = game
+            # While scrolling, poll only the selection border before running any OCR.
+            if settling is not None:
+                previous_game, selection = settling
+                settling = None
+                if previous_game == game:
+                    card = _selected_card(image)
+                    if card is None or echo_identity_changed(selection, replace(selection, card=card)):
+                        if card is not None:
+                            settling = game, replace(selection, card=card)
+                        stop.wait(CARD_SETTLE_INTERVAL)
+                        continue
             pulls = convene.read(image, reader.model)
             if pulls is not None:
                 scored = pending = None
@@ -173,6 +188,10 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                                 replace(scored_signature, stats=scored_signature.stats[-count:]),
                                 replace(observed, stats=observed.stats[-count:]))
                         start_switch(game, keep_left=keep_left)
+                        if observed.card is not None:
+                            settling = game, observed
+                            stop.wait(CARD_SETTLE_INTERVAL)
+                            continue
                     elif pending is None and not missed and not echo_panel_changed(scored_signature, observed):
                         publish(scored)
                         stop.wait(WATCH_INTERVAL)
@@ -234,7 +253,10 @@ def _scan_session(updates, stop, capture, prefer_gpu):
         if echo_identity_changed(signature, latest_signature):
             reader.equipped_names = equipped_names
             reader.reset_resonator()
-            start_switch(game)
+            start_switch(game, keep_left=previous is not None and previous.keep_left)
+            if latest_signature.card is not None:
+                settling = game, latest_signature
+                stop.wait(CARD_SETTLE_INTERVAL)
             continue
         pixels_changed = echo_panel_changed(signature, latest_signature)
         values = _echo_values(echo)
