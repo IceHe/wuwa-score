@@ -1,0 +1,171 @@
+"""Optional live Echo analysis. Keep all player data in memory."""
+import tkinter as tk
+from tkinter import ttk
+
+from .overlay import difference, score_grade
+from .scoring import format_probability, next_rolls, rank_templates
+from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
+
+
+def comparison_rows(reference, baseline, echo, score):
+    """Match main stats by slot and substats by name, regardless of roll order."""
+    def entries(item, result):
+        rows = {}
+        for i, (row, points) in enumerate(zip(item.main_rows + item.sub_rows, result.row_scores)):
+            main = i < len(item.main_rows)
+            key = f"主词条 {i + 1}" if main else row.stat_name
+            text = f"{row.stat_name} {row.value_text}" if main else row.value_text
+            rows[key] = (text, points)
+        return rows
+
+    left, right = entries(reference, baseline), entries(echo, score)
+    for key in dict.fromkeys((*left, *right)):
+        old, before = left.get(key, ("—", 0))
+        new, after = right.get(key, ("—", 0))
+        yield key, old, new, difference(after, before)
+
+
+class AnalysisWindow:
+    def __init__(self, owner):
+        self.owner = owner
+        self.window = win = tk.Toplevel(owner.root, bg=BG)
+        win.title("声骸分析 · wuwa-score")
+        win.transient(owner.root)
+        win.protocol("WM_DELETE_WINDOW", self.close)
+        win.bind("<Escape>", lambda _: self.close())
+        win.minsize(540, 420)
+        self.title = tk.StringVar()
+        self.summary = tk.StringVar()
+        self.note = tk.StringVar()
+        tk.Label(win, textvariable=self.title, bg=BG, fg=TEXT, font=(FONT, 11, "bold"),
+                 anchor="w").pack(fill="x", padx=16, pady=(14, 9))
+        bar = tk.Frame(win, bg=BG)
+        bar.pack(fill="x", padx=16)
+        self.tabs = []
+        for i, name in enumerate(("角色排行", "下一条调谐", "固定对比")):
+            button = tk.Button(bar, text=name, relief="flat", bd=0, padx=12, pady=5,
+                               activebackground=ACCENT, activeforeground=BG, cursor="hand2",
+                               font=(FONT, 9), command=lambda index=i: self.switch(index))
+            button.pack(side="left", padx=(0, 4))
+            self.tabs.append(button)
+        self.pin = ttk.Button(bar, style="Score.TButton", command=owner.toggle_pin)
+        self.pin.pack(side="right")
+        tk.Label(win, textvariable=self.summary, bg=BG, fg=ACCENT, font=(FONT, 10),
+                 anchor="w").pack(fill="x", padx=16, pady=10)
+        frame = tk.Frame(win, bg=PANEL)
+        frame.pack(fill="both", expand=True, padx=16)
+        self.table = tree = ttk.Treeview(frame, show="headings", height=14, selectmode="browse")
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        tree.pack(side="left", fill="both", expand=True)
+        tree.tag_configure("gain", foreground=ACCENT)
+        tree.tag_configure("loss", foreground="#FF9393")
+        tree.tag_configure("muted", foreground=MUTED)
+        tree.bind("<Double-1>", self.choose)
+        tree.bind("<Return>", self.choose)
+        tk.Label(win, textvariable=self.note, bg=BG, fg=MUTED, font=(FONT, 9),
+                 justify="left", anchor="w").pack(fill="x", padx=16, pady=12)
+        self.switch(0)
+        win.update_idletasks()
+        width = max(560, win.winfo_reqwidth())
+        height = min(win.winfo_reqheight(), win.winfo_screenheight() - 90)
+        win.geometry(f"{width}x{height}")
+
+    def close(self):
+        self.owner.analysis = None
+        self.window.destroy()
+
+    def switch(self, index):
+        self.index = index
+        for i, button in enumerate(self.tabs):
+            button.configure(bg=ACCENT if i == index else PANEL, fg=BG if i == index else TEXT)
+        self.refresh()
+
+    def choose(self, event):
+        if self.index != 0 or not self.owner.score:
+            return
+        if event.keysym == "Return":
+            row = self.table.focus()
+        else:
+            row = self.table.identify_row(event.y)
+        if row:
+            name = self.table.item(row, "values")[1]
+            self.owner.auto_match.set(False)
+            self.owner.selector.choose(name)
+
+    def columns(self, names, widths):
+        self.table.configure(columns=names)
+        for name, width in zip(names, widths):
+            self.table.heading(name, text=name, anchor="center")
+            self.table.column(name, width=width, anchor="center")
+
+    def refresh(self):
+        app = self.owner
+        self.table.delete(*self.table.get_children())
+        self.pin.configure(text="取消固定" if app.pinned else "固定当前",
+                           state="normal" if app.pinned or app.score else "disabled")
+        if app.score is None:
+            self.title.set("等待识别声骸")
+            self.summary.set("已保留固定声骸" if app.pinned else "打开声骸详情、强化或对比页面")
+            self.table.configure(columns=())
+            self.note.set("")
+            return
+        self.title.set(f"{app.echo.cost} COST  ·  {app.score.current_score:.2f} 分  ·  {app.applied_template_label}")
+        (self.ranking, self.forecast, self.compare)[self.index]()
+        self.table.yview_moveto(0)
+
+    def ranking(self):
+        app = self.owner
+        self.columns(("排名", "角色模板", "当前分", "评级"), (60, 240, 96, 84))
+        ranked = rank_templates(app.echo)
+        self.summary.set(f"共 {len(ranked)} 个角色编号  ·  同一编号取最高分模板")
+        self.note.set("双击或按回车应用模板并关闭自动匹配。\n仅按词条评分，未校验伤害元素、套装和配队。")
+        last = None
+        for index, (name, points) in enumerate(ranked, 1):
+            if last != points:
+                rank = index
+                last = points
+            grade, _ = score_grade(points, app.limits)
+            self.table.insert("", "end", values=(rank, name, f"{points:.2f}", grade),
+                              tags=("gain",) if name == app.active_template else ())
+
+    def forecast(self):
+        app = self.owner
+        self.columns(("下一条", "加分范围", "平均加分", "开满达标率"), (106, 148, 96, 130))
+        rolls = next_rolls(app.active_template, app.echo, app.target)
+        if not rolls:
+            self.summary.set(app.score.advice)
+            self.note.set("五条副词条均已开启。")
+            return
+        positive = sum(r.positive_probability for r in rolls) / len(rolls)
+        mean = sum(r.mean for r in rolls) / len(rolls)
+        self.summary.set(f"剩余 {5 - len(app.echo.sub_rows)} 条  ·  下一条加分概率 {positive:.2%}  ·  平均 +{mean:.2f} 分")
+        self.note.set(f"每种词条出现概率为 {1 / len(rolls):.2%}。假设类型等概率且不重复。\n"
+                      f"达标率指下一条出现该类型后，开满达到 {app.target:g} 分的概率，已按档位加权。")
+        for r in rolls:
+            self.table.insert("", "end", values=(r.name, f"{r.minimum:.2f} – {r.maximum:.2f}",
+                              f"+{r.mean:.2f}", format_probability(r.target_probability)),
+                              tags=("muted",) if not r.maximum else ())
+
+    def compare(self):
+        app = self.owner
+        self.columns(("项目", "固定", "当前", "分差"), (94, 166, 166, 72))
+        if not app.pinned:
+            self.summary.set("点击「固定当前」，再在游戏里浏览另一件声骸")
+            self.note.set("双栏时固定右侧声骸。固定仅在本次运行有效。")
+            return
+        old, new = app.pinned_score, app.score
+        self.summary.set(f"固定 {app.pinned.cost} COST  →  当前 {app.echo.cost} COST    ·    当前减固定 {difference(new.current_score, old.current_score)} 分")
+        self.note.set("两件均使用当前模板。主词条按满级计分，表内显示识别值。\n切换模板后两侧同步重算。不同 COST 的分差仅供参考。")
+
+        def add(values):
+            delta = float(values[-1])
+            tag = "gain" if delta > 0 else "loss" if delta < 0 else "muted"
+            self.table.insert("", "end", values=values, tags=(tag,))
+
+        for label, attr in (("当前分", "current_score"), ("期望分", "expected_score"), ("理论最高", "potential_score")):
+            before, after = getattr(old, attr), getattr(new, attr)
+            add((label, f"{before:.2f}", f"{after:.2f}", difference(after, before)))
+        for row in comparison_rows(app.pinned, old, app.echo, new):
+            add(row)

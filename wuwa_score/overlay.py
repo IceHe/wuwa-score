@@ -49,6 +49,11 @@ GRADES = (
 )
 
 
+def difference(current, reference):
+    delta = round(current - reference, 2)
+    return f"{delta:+.2f}" if delta else "0.00"
+
+
 def score_grade(points, limits=DEFAULT_LIMITS):
     for minimum, grade in zip(limits, GRADES):
         if points >= minimum:
@@ -144,8 +149,8 @@ class ScoreOverlay:
         self.text_font = None
 
     def show(self, game, echo=None, score=None, template=None, *, status=None, pulls=None,
-             mode="详细", limits=DEFAULT_LIMITS, left_score=None):
-        state = (game, echo, score, template, status, pulls, mode, limits, left_score)
+             mode="详细", limits=DEFAULT_LIMITS, left_score=None, pinned_score=None):
+        state = (game, echo, score, template, status, pulls, mode, limits, left_score, pinned_score)
         if self.drawn == state:
             return
         if status is None and pulls is None and (echo is None or not echo.anchors):
@@ -160,7 +165,7 @@ class ScoreOverlay:
             paint_pull_table(self.canvas, (width - table_width) // 2, round(height * .095),
                              table_width, pulls, compact=True)
         else:
-            self._paint(width, height, echo, score, template, status, mode, limits, left_score)
+            self._paint(width, height, echo, score, template, status, mode, limits, left_score, pinned_score)
         if self.drawn is None:
             self.window.deiconify()
         # SetWindowPos accepts absolute positions on displays with negative
@@ -180,7 +185,8 @@ class ScoreOverlay:
             self.window.withdraw()
             self.drawn = None
 
-    def _paint(self, width, height, echo, score, template, status=None, mode="详细", limits=DEFAULT_LIMITS, left_score=None):
+    def _paint(self, width, height, echo, score, template, status=None, mode="详细", limits=DEFAULT_LIMITS, left_score=None,
+               pinned_score=None):
         self.canvas.delete("all")
         size = max(12, min(24, round(height * 0.019)))
         self.text_font = font.Font(root=self.canvas, family=FONT, size=-size, weight="bold")
@@ -196,10 +202,15 @@ class ScoreOverlay:
             return
         grade, grade_color = score_grade(score.current_score, limits)
         current = f"{score.current_score:.2f} 分 · {grade}"
+        pinned = []
+        if pinned_score is not None:
+            delta = difference(score.current_score, pinned_score.current_score)
+            color = "#65ED96" if delta.startswith("+") else "#FF7272" if delta.startswith("-") else WHITE
+            pinned.append((f"较固定 {delta} 分", color))
         if mode != "详细":
             if {"暴击", "暴击伤害"} <= {row.stat_name for row in echo.sub_rows}:
                 current += " · 双暴"
-            summary = [(current, grade_color)]
+            summary = [(current, grade_color), *pinned]
             if mode == "标准":
                 summary.extend([
                     (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
@@ -244,6 +255,7 @@ class ScoreOverlay:
                                         anchor="w", fill=color, font=self.text_font)
 
         summary = (
+            *pinned,
             (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
             (f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR),
             (f"理论最高分概率 {format_probability(score.potential_score_probability)}", HIGH_TIER_COLOR),
@@ -272,18 +284,18 @@ class ScoreOverlay:
                                     fill=background, width=0)
             canvas.create_text(x, y, text=text, fill=color, font=face)
 
-        caption = template.split("（")[0]
+        caption = template.removesuffix("（自动匹配）").removesuffix("（用户指定）")
         center = (left_edge + right_edge) // 2
         if score is None:
             badge(center, header_y, caption, MAIN_COLOR, self.text_font, 6)
         else:
             delta = round(score.current_score - left_score.current_score, 2)
-            difference = f"{delta:+.2f}" if delta else "0.00"
+            label = difference(score.current_score, left_score.current_score)
             color = "#65ED96" if delta > 0 else "#FF7272" if delta < 0 else "#FFFFFF"
             name_width = self.text_font.measure(caption)
-            diff_width = self.text_font.measure(difference)
+            diff_width = self.text_font.measure(label)
             badge(center - diff_width // 2 - 6, header_y, caption, MAIN_COLOR, self.text_font, 6)
-            badge(center + name_width // 2 + 6, header_y, difference, color, self.text_font, 6)
+            badge(center + name_width // 2 + 6, header_y, label, color, self.text_font, 6)
         panels = ((echo.comparison_left, left_score, left_edge, -1), (echo, score, right_edge, 1))
         if score is None:
             panels = panels[:1]

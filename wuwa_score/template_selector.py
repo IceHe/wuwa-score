@@ -119,9 +119,9 @@ class TemplateSelector(ttk.Combobox):
         selection = self.suggestions.curselection() if self._is_open() else ()
         entered = self.get().strip()
         if selection:
-            self._choose(self.suggestions.get(selection[0]))
+            self.choose(self.suggestions.get(selection[0]))
         elif entered in self.choices:
-            self._choose(entered)
+            self.choose(entered)
         else:
             self._set_selection(self.selected)
         return "break"
@@ -132,9 +132,9 @@ class TemplateSelector(ttk.Combobox):
 
     def _on_result_click(self, event):
         index = self.suggestions.nearest(event.y)
-        self._choose(self.suggestions.get(index))
+        self.choose(self.suggestions.get(index))
         return "break"
 
-    def _choose(self, name):
+    def choose(self, name):
         self._set_selection(name)
         self.on_select(name)

@@ -19,6 +19,17 @@ def panel(rows):
 
 
 class TestComparison(unittest.TestCase):
+    @patch("wuwa_score.overlay.font.Font")
+    def test_pinned_difference_on_single_panel(self, face):
+        face.return_value.metrics.return_value = 20
+        face.return_value.measure.return_value = 60
+        overlay = ScoreOverlay.__new__(ScoreOverlay)
+        overlay.canvas = Mock()
+        overlay._paint(1600, 900, Mock(sub_rows=()), Mock(current_score=33.22),
+                       "模板", mode="极简", pinned_score=Mock(current_score=35))
+        labels = [call.kwargs["text"] for call in overlay.canvas.create_text.call_args_list]
+        self.assertIn("较固定 -1.78 分", labels)
+
     @patch("wuwa_score.ocr.selected_portrait", return_value=None)
     def test_independent_columns_and_left_only_changes(self, _portrait):
         image = Image.new("RGB", (1600, 900))

@@ -65,6 +65,38 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual("露西-通用（沿用上次）", window.applied_template_label)
             self.assertFalse(self.path.exists())
 
+    def test_analysis_tracks_current_template_and_pin_across_transitions(self):
+        from types import SimpleNamespace
+        with score_window() as window:
+            window.open_analysis()
+            view = window.analysis
+            self.assertFalse(view.table.get_children())
+            first = Echo(3, (), (StatRow("暴击", 7.5, "7.5%"),))
+            window.echo = first
+            window.render()
+            top = view.table.get_children()[0]
+            name = view.table.item(top, "values")[1]
+            view.table.focus(top)
+            view.choose(SimpleNamespace(keysym="Return"))
+            self.assertEqual(window.manual_template, name)
+            self.assertFalse(window.auto_match.get())
+            view.switch(1)
+            self.assertEqual(len(view.table.get_children()), 12)
+            window.toggle_pin()
+            self.assertEqual(view.index, 2)
+            window.echo = None
+            window.render()
+            self.assertIsNone(window.pinned_score)
+            self.assertFalse(view.table.get_children())
+            window.echo = Echo(4, (), ())
+            window.select_template("露西-通用")
+            self.assertEqual(window.pinned_score, calculate_echo_score("露西-通用", 3, (), first.sub_rows))
+            self.assertEqual(len(view.table.get_children()), 4)
+            window.toggle_pin()
+            self.assertIsNone(window.pinned)
+            view.close()
+            self.assertIsNone(window.analysis)
+
     def test_grades_and_boundaries(self):
         for points, expected in [(45, "SSS"), (44.99, "SS"), (42, "SS"), (40, "S"),
                                  (35, "A"), (30, "B"), (29.99, "C")]:
@@ -139,7 +171,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             window.auto_match.set(False)
             window.apply_template_preferences()
-            window.selector._choose("守岸人-通用")
+            window.selector.choose("守岸人-通用")
             self.assertEqual("守岸人-通用（用户指定）", window.applied_template_label)
 
         with score_window() as window:

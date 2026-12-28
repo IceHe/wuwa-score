@@ -11,6 +11,8 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 import webbrowser
 
+from .analysis_window import AnalysisWindow
+from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
 from .git_support import find_git
@@ -28,12 +30,6 @@ ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_PREFERENCES = ROOT / "cache" / "score-preferences.json"
 PROJECT_URL = "https://github.com/IceHe/wuwa-score"
 AUTHOR_URL = "https://space.bilibili.com/13378662"
-BG = "#101721"
-PANEL = "#1A2634"
-TEXT = "#F0F5FA"
-MUTED = "#9EAFBE"
-ACCENT = "#7CE5D4"
-FONT = "Microsoft YaHei UI"
 
 
 class ScoreWindow:
@@ -41,6 +37,8 @@ class ScoreWindow:
         self.root = root
         self.updates = updates
         self.echo = None
+        self.analysis = None
+        self.pinned = self.pinned_score = None
         self.pending_left = None
         self.left_score = None
         self.pulls = None
@@ -186,6 +184,8 @@ class ScoreWindow:
                              textvariable=self.overlay_mode)
         modes.pack(side="left", padx=6)
         modes.bind("<<ComboboxSelected>>", lambda _: self.apply_template_preferences())
+        ttk.Button(layout, text="声骸分析", style="Score.TButton",
+                   command=self.open_analysis).pack(side="left")
         ttk.Button(layout, text="等级设置", style="Score.TButton",
                    command=self.edit_grades).pack(side="right")
 
@@ -466,7 +466,8 @@ class ScoreWindow:
             self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
             self.overlay.show(self.game, self.echo, self.score, self.applied_template_label,
-                              mode=self.overlay_mode.get(), limits=self.limits, left_score=self.left_score)
+                              mode=self.overlay_mode.get(), limits=self.limits, left_score=self.left_score,
+                              pinned_score=self.pinned_score)
         else:
             self.overlay.hide()
 
@@ -476,7 +477,26 @@ class ScoreWindow:
         if self.pulls is not None and width >= 300:
             paint_pull_table(self.pull_panel, 1, 1, width - 2, self.pulls)
 
+    def open_analysis(self):
+        if self.analysis is None:
+            self.analysis = AnalysisWindow(self)
+        else:
+            self.analysis.window.deiconify()
+            self.analysis.window.lift()
+
+    def toggle_pin(self):
+        self.pinned = None if self.pinned else self.echo
+        self.render()
+        if self.pinned and self.analysis:
+            self.analysis.switch(2)
+
     def render(self):
+        self.left_score = self.pinned_score = None
+        self._render_current()
+        if self.analysis:
+            self.analysis.refresh()
+
+    def _render_current(self):
         if self.pulls is not None:
             self.score = None
             self.cost.set("")
@@ -506,6 +526,11 @@ class ScoreWindow:
             self.last_matched_template = matched
         automatic_template = self.last_matched_template if automatic else None
         template = automatic_template or self.manual_template or default_template()
+        self.active_template = template
+        if self.pinned:
+            self.pinned_score = calculate_echo_score(
+                template, self.pinned.cost, self.pinned.main_rows, self.pinned.sub_rows,
+                target=self.target, threshold=self.threshold)
         self.applied_template_label = format_template_label(
             template, automatic=matched is not None,
             reused=automatic_template is not None and matched is None,

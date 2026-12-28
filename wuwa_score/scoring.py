@@ -327,8 +327,12 @@ def _remaining_distribution(options, slots):
         weights = _SUBSTAT_TIER_WEIGHTS[name]
         total = sum(weights)
         # Descending order prevents selecting this type twice.
+        # Zero-weight stats and truncated tiers often yield identical point values.
+        combined = Counter()
+        for points, weight in zip(scores, weights, strict=True):
+            combined[points] += weight
         for count in range(min(index + 1, slots), 0, -1):
-            for points, weight in zip(scores, weights, strict=True):
+            for points, weight in combined.items():
                 mass[count, points:] += mass[count - 1, :limit + 1 - points] * (weight / total)
     distribution = mass[slots] / math.comb(len(options), slots)
     return distribution, float(distribution @ np.arange(len(distribution))) / 100
@@ -358,9 +362,7 @@ def _forecast(candidates, slots, score_substat, current, target, threshold):
     return chance, expected, advice
 
 
-def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40, threshold=20):
-    """Score OCR rows using XW-UID's per-entry truncation and 50-point scale."""
-    template = _selected_template(template_name)
+def _score_rows(template, cost, main_rows, sub_rows):
     try:
         maximum = float(template["score_max"][(1, 3, 4).index(int(cost))])
     except (KeyError, ValueError, IndexError, TypeError):
@@ -379,6 +381,73 @@ def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40,
     )
     sub_scores = tuple(score_substat(row.stat_name, row.value) for row in sub_rows)
     row_scores = main_scores + sub_scores
+    return row_scores, score_substat
+
+
+def rank_templates(echo):
+    """Best current score per role ID, without computing forecasts."""
+    best = {}
+    for label, (role, _, template) in _catalog.options.items():
+        if role == "default":
+            continue
+        result = _score_rows(template, echo.cost, echo.main_rows, echo.sub_rows)
+        if result is None:
+            continue
+        points = round(sum(result[0]), 2)
+        if role not in best or points > best[role][1]:
+            best[role] = (label, points)
+    return sorted(best.values(), key=lambda item: (-item[1], item[0]))
+
+
+@dataclass(frozen=True)
+class NextRoll:
+    name: str
+    minimum: float
+    maximum: float
+    mean: float
+    positive_probability: float
+    target_probability: float
+
+
+def next_rolls(template_name, echo, target):
+    """Conditional final success by next stat, averaging over its possible tiers."""
+    slots = 5 - len(echo.sub_rows)
+    if slots <= 0:
+        return []
+    result = _score_rows(_selected_template(template_name), echo.cost, echo.main_rows, echo.sub_rows)
+    if result is None:
+        return []
+    points, score = result
+    needed = round(target * 100) - round(sum(points) * 100)
+    existing = {row.stat_name for row in echo.sub_rows}
+    options = tuple((name, tuple(round(score(name, tier) * 100) for tier in tiers))
+                    for name, tiers in SUBSTAT_TIERS.items() if name not in existing)
+    rolls = []
+    for index, (name, scores) in enumerate(options):
+        weights = _SUBSTAT_TIER_WEIGHTS[name]
+        total = sum(weights)
+        mean = sum(n * w for n, w in zip(scores, weights)) / total / 100
+        positive = sum(w for n, w in zip(scores, weights) if n > 0) / total
+        if slots == 1:
+            chance = sum(w for n, w in zip(scores, weights) if n >= needed) / total
+        elif needed <= min(scores):
+            chance = 1.0
+        else:
+            rest = options[:index] + options[index + 1:]
+            mass, _ = _remaining_distribution(rest, slots - 1)
+            chance = sum(w * float(mass[max(0, needed - n):].sum())
+                         for n, w in zip(scores, weights)) / total
+        rolls.append(NextRoll(name, min(scores) / 100, max(scores) / 100, mean,
+                              positive, min(chance, 1.0)))
+    return sorted(rolls, key=lambda roll: (-roll.mean, roll.name))
+
+
+def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40, threshold=20):
+    """Score OCR rows using XW-UID's per-entry truncation and 50-point scale."""
+    result = _score_rows(_selected_template(template_name), cost, main_rows, sub_rows)
+    if result is None:
+        return None
+    row_scores, score_substat = result
     existing_substats = {row.stat_name for row in sub_rows}
     remaining_slots = max(0, 5 - len(sub_rows))
     candidates = sorted(

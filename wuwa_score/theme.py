@@ -1,0 +1,6 @@
+BG = "#101721"
+PANEL = "#1A2634"
+TEXT = "#F0F5FA"
+MUTED = "#9EAFBE"
+ACCENT = "#7CE5D4"
+FONT = "Microsoft YaHei UI"
