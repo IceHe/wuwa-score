@@ -97,6 +97,33 @@ class TestTemplatePreferences(unittest.TestCase):
             view.close()
             self.assertIsNone(window.analysis)
 
+    def test_recent_stats_are_bounded_deduplicated_and_pinnable_without_live_echo(self):
+        from types import SimpleNamespace
+        with score_window() as window:
+            for i in range(101):
+                window.remember_echo(Echo(3, (StatRow("攻击", i, str(i)),), (), equipped_names=("露西",)))
+            self.assertEqual(len(window.history), 100)
+            oldest = window.history[-1]
+            self.assertEqual(oldest.equipped_names, ())
+            self.assertEqual(oldest.main_rows[0].value, 1)
+            window.remember_echo(oldest)
+            self.assertEqual(len(window.history), 100)
+            window.open_analysis()
+            view = window.analysis
+            view.switch(3)
+            self.assertEqual(len(view.table.get_children()), 100)
+            view.table.selection_set(view.table.get_children()[0])
+            view.preview_history(None)
+            self.assertIn("攻击 1", view.note.get())
+            view.table.focus(view.table.get_children()[0])
+            view.choose(SimpleNamespace(keysym="Return"))
+            self.assertEqual(window.pinned, oldest)
+            view.switch(3)
+            view.clear_history()
+            self.assertFalse(window.history)
+            self.assertFalse(view.table.get_children())
+            self.assertEqual(window.pinned, oldest)
+
     def test_grades_and_boundaries(self):
         for points, expected in [(45, "SSS"), (44.99, "SS"), (42, "SS"), (40, "S"),
                                  (35, "A"), (30, "B"), (29.99, "C")]:

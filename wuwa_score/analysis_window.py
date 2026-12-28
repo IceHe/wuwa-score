@@ -3,7 +3,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from .overlay import difference, score_grade
-from .scoring import format_probability, next_rolls, rank_templates
+from .scoring import (current_points, double_crit_target_probability, format_probability,
+                      next_rolls, rank_templates)
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 
 
@@ -42,7 +43,7 @@ class AnalysisWindow:
         bar = tk.Frame(win, bg=BG)
         bar.pack(fill="x", padx=16)
         self.tabs = []
-        for i, name in enumerate(("角色排行", "下一条调谐", "固定对比")):
+        for i, name in enumerate(("角色排行", "下一条调谐", "固定对比", "最近浏览")):
             button = tk.Button(bar, text=name, relief="flat", bd=0, padx=12, pady=5,
                                activebackground=ACCENT, activeforeground=BG, cursor="hand2",
                                font=(FONT, 9), command=lambda index=i: self.switch(index))
@@ -50,6 +51,7 @@ class AnalysisWindow:
             self.tabs.append(button)
         self.pin = ttk.Button(bar, style="Score.TButton", command=owner.toggle_pin)
         self.pin.pack(side="right")
+        self.clear = ttk.Button(bar, text="清空", style="Score.TButton", command=self.clear_history)
         tk.Label(win, textvariable=self.summary, bg=BG, fg=ACCENT, font=(FONT, 10),
                  anchor="w").pack(fill="x", padx=16, pady=10)
         frame = tk.Frame(win, bg=PANEL)
@@ -64,8 +66,9 @@ class AnalysisWindow:
         tree.tag_configure("muted", foreground=MUTED)
         tree.bind("<Double-1>", self.choose)
         tree.bind("<Return>", self.choose)
+        tree.bind("<<TreeviewSelect>>", self.preview_history)
         tk.Label(win, textvariable=self.note, bg=BG, fg=MUTED, font=(FONT, 9),
-                 justify="left", anchor="w").pack(fill="x", padx=16, pady=12)
+                 justify="left", wraplength=520, anchor="w").pack(fill="x", padx=16, pady=12)
         self.switch(0)
         win.update_idletasks()
         width = max(560, win.winfo_reqwidth())
@@ -83,13 +86,15 @@ class AnalysisWindow:
         self.refresh()
 
     def choose(self, event):
-        if self.index != 0 or not self.owner.score:
+        if self.index not in (0, 3) or (self.index == 0 and not self.owner.score):
             return
         if event.keysym == "Return":
             row = self.table.focus()
         else:
             row = self.table.identify_row(event.y)
-        if row:
+        if row and self.index == 3:
+            self.owner.pin_echo(self.owner.history[self.table.index(row)])
+        elif row:
             name = self.table.item(row, "values")[1]
             self.owner.auto_match.set(False)
             self.owner.selector.choose(name)
@@ -105,6 +110,12 @@ class AnalysisWindow:
         self.table.delete(*self.table.get_children())
         self.pin.configure(text="取消固定" if app.pinned else "固定当前",
                            state="normal" if app.pinned or app.score else "disabled")
+        if self.index == 3:
+            self.clear.pack(side="right", padx=4)
+            self.history()
+            self.table.yview_moveto(0)
+            return
+        self.clear.pack_forget()
         if app.score is None:
             self.title.set("等待识别声骸")
             self.summary.set("已保留固定声骸" if app.pinned else "打开声骸详情、强化或对比页面")
@@ -114,6 +125,33 @@ class AnalysisWindow:
         self.title.set(f"{app.echo.cost} COST  ·  {app.score.current_score:.2f} 分  ·  {app.applied_template_label}")
         (self.ranking, self.forecast, self.compare)[self.index]()
         self.table.yview_moveto(0)
+
+    def preview_history(self, _event):
+        if self.index != 3 or not self.table.selection():
+            return
+        item = self.owner.history[self.table.index(self.table.selection()[0])]
+        main = "  ·  ".join(f"{row.stat_name} {row.value_text}" for row in item.main_rows)
+        sub = "  ·  ".join(f"{row.stat_name} {row.value_text}" for row in item.sub_rows)
+        self.note.set(f"{main}\n{sub or '未调谐'}")
+
+    def clear_history(self):
+        self.owner.history.clear()
+        self.refresh()
+
+    def history(self):
+        app = self.owner
+        self.title.set(f"最近浏览  ·  按 {app.active_template} 重算")
+        self.columns(("COST", "第一主词条", "副词条", "当前分"), (54, 130, 236, 70))
+        self.summary.set(f"本次运行共 {len(app.history)} 条记录  ·  双击或按回车固定一件")
+        self.note.set("单击查看数值。只保留最近 100 组不同的词条和数值。\n仅在内存中保留，清空列表不影响当前固定的声骸。")
+        self.clear.configure(state="normal" if app.history else "disabled")
+        for item in app.history:
+            main = item.main_rows[0].stat_name if item.main_rows else "—"
+            stats = " · ".join(row.stat_name for row in item.sub_rows) or "未调谐"
+            points = current_points(app.active_template, item)
+            self.table.insert("", "end", values=(item.cost, main, stats,
+                              f"{points:.2f}" if points is not None else "—"),
+                              tags=("gain",) if item == app.pinned else ())
 
     def ranking(self):
         app = self.owner
@@ -134,13 +172,15 @@ class AnalysisWindow:
         app = self.owner
         self.columns(("下一条", "加分范围", "平均加分", "开满达标率"), (106, 148, 96, 130))
         rolls = next_rolls(app.active_template, app.echo, app.target)
+        joint = double_crit_target_probability(app.active_template, app.echo, app.target)
+        joint_text = f"双暴且 ≥ {app.target:g} 分  {format_probability(joint)}"
         if not rolls:
-            self.summary.set(app.score.advice)
+            self.summary.set(f"{app.score.advice}  ·  {joint_text}")
             self.note.set("五条副词条均已开启。")
             return
         positive = sum(r.positive_probability for r in rolls) / len(rolls)
         mean = sum(r.mean for r in rolls) / len(rolls)
-        self.summary.set(f"剩余 {5 - len(app.echo.sub_rows)} 条  ·  下一条加分概率 {positive:.2%}  ·  平均 +{mean:.2f} 分")
+        self.summary.set(f"剩 {5 - len(app.echo.sub_rows)} 条  ·  加分率 {positive:.2%}  ·  平均 +{mean:.2f}  ·  {joint_text}")
         self.note.set(f"每种词条出现概率为 {1 / len(rolls):.2%}。假设类型等概率且不重复。\n"
                       f"达标率指下一条出现该类型后，开满达到 {app.target:g} 分的概率，已按档位加权。")
         for r in rolls:

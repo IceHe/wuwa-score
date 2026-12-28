@@ -5,7 +5,8 @@ from unittest.mock import patch
 from wuwa_score import scoring
 from wuwa_score.analysis_window import comparison_rows
 from wuwa_score.recognition import Echo, StatRow
-from wuwa_score.scoring import calculate_echo_score, default_template, next_rolls, rank_templates
+from wuwa_score.scoring import (calculate_echo_score, default_template, double_crit_target_probability,
+                                next_rolls, rank_templates)
 
 
 def sample(count=3):
@@ -44,6 +45,30 @@ class TestAnalysis(TestCase):
                 gain = sum(r.mean for r in rolls) / len(rolls)
                 self.assertAlmostEqual(score.current_score + gain * (5 - count), score.expected_score, delta=.00501)
         self.assertEqual(next_rolls(default_template(), sample(5), 40), [])
+
+    def test_joint_crit_probability_accounts_for_scoring_and_missing_slots(self):
+        template = {"score_max": [50] * 3, "sub_props": {"暴击": 2, "暴击伤害": 1}}
+        with patch.object(scoring, "_selected_template", return_value=template):
+            def chance(rows, target):
+                return double_crit_target_probability("test", Echo(3, (), tuple(rows)), target)
+            other = sample(5).sub_rows[1:]
+            crit = StatRow("暴击", 10.5, "10.5%")
+            damage = StatRow("暴击伤害", 21, "21%")
+            self.assertEqual(chance(other, 0), 0)
+            self.assertAlmostEqual(chance(other[:3], 42), .03 ** 2 / 45)
+            self.assertAlmostEqual(chance(other[:3] + (crit,), 42), .03 / 9)
+            self.assertEqual(chance(other[:3] + (crit, damage), 42), 1)
+            self.assertEqual(chance(other[:3] + (crit, damage), 42.01), 0)
+            self.assertAlmostEqual(chance((), 0), 5 * 4 / (13 * 12))
+
+    def test_joint_never_exceeds_either_marginal(self):
+        for n in range(6):
+            echo = sample(n)
+            score = calculate_echo_score(default_template(), 3, echo.main_rows, echo.sub_rows, target=30)
+            joint = double_crit_target_probability(default_template(), echo, 30)
+            self.assertLessEqual(joint, min(score.double_crit_probability, score.target_probability) + 1e-12)
+            self.assertAlmostEqual(double_crit_target_probability(default_template(), echo, 0),
+                                   score.double_crit_probability)
 
     def test_alignment_distinguishes_main_from_sub_and_ignores_order(self):
         first = sample()

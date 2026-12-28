@@ -316,8 +316,8 @@ def format_probability(probability):
 
 
 @lru_cache(maxsize=128)
-def _remaining_distribution(options, slots):
-    """Mass by extra hundredths. Each unordered type subset contributes unit mass."""
+def _remaining_distribution(options, slots, required=frozenset()):
+    """Mass by extra hundredths. Excluded subsets stay in the denominator."""
     import numpy as np
 
     limit = sum(sorted((max(scores) for _, scores in options), reverse=True)[:slots])
@@ -332,8 +332,13 @@ def _remaining_distribution(options, slots):
         for points, weight in zip(scores, weights, strict=True):
             combined[points] += weight
         for count in range(min(index + 1, slots), 0, -1):
+            if name in required:
+                # Drop paths that skip this stat before adding the paths that take it.
+                mass[count].fill(0)
             for points, weight in combined.items():
                 mass[count, points:] += mass[count - 1, :limit + 1 - points] * (weight / total)
+        if name in required:
+            mass[0, 0] = 0
     distribution = mass[slots] / math.comb(len(options), slots)
     return distribution, float(distribution @ np.arange(len(distribution))) / 100
 
@@ -384,6 +389,11 @@ def _score_rows(template, cost, main_rows, sub_rows):
     return row_scores, score_substat
 
 
+def current_points(template_name, echo):
+    result = _score_rows(_selected_template(template_name), echo.cost, echo.main_rows, echo.sub_rows)
+    return round(sum(result[0]), 2) if result is not None else None
+
+
 def rank_templates(echo):
     """Best current score per role ID, without computing forecasts."""
     best = {}
@@ -409,6 +419,31 @@ class NextRoll:
     target_probability: float
 
 
+def _roll_options(echo, score):
+    existing = {row.stat_name for row in echo.sub_rows}
+    return tuple((name, tuple(round(score(name, tier) * 100) for tier in tiers))
+                 for name, tiers in SUBSTAT_TIERS.items() if name not in existing)
+
+
+def double_crit_target_probability(template_name, echo, target):
+    """Joint probability, since rolling crit changes the score distribution."""
+    slots = 5 - len(echo.sub_rows)
+    required = frozenset(("暴击", "暴击伤害")).difference(row.stat_name for row in echo.sub_rows)
+    if slots < len(required):
+        return 0.0
+    result = _score_rows(_selected_template(template_name), echo.cost, echo.main_rows, echo.sub_rows)
+    if result is None:
+        return 0.0
+    points, score = result
+    needed = round(target * 100) - round(sum(points) * 100)
+    if not slots:
+        return float(needed <= 0)
+    if needed <= 0:
+        return _double_crit_probability({row.stat_name for row in echo.sub_rows}, slots)
+    mass, _ = _remaining_distribution(_roll_options(echo, score), slots, required)
+    return min(1.0, float(mass[needed:].sum()))
+
+
 def next_rolls(template_name, echo, target):
     """Conditional final success by next stat, averaging over its possible tiers."""
     slots = 5 - len(echo.sub_rows)
@@ -419,9 +454,7 @@ def next_rolls(template_name, echo, target):
         return []
     points, score = result
     needed = round(target * 100) - round(sum(points) * 100)
-    existing = {row.stat_name for row in echo.sub_rows}
-    options = tuple((name, tuple(round(score(name, tier) * 100) for tier in tiers))
-                    for name, tiers in SUBSTAT_TIERS.items() if name not in existing)
+    options = _roll_options(echo, score)
     rolls = []
     for index, (name, scores) in enumerate(options):
         weights = _SUBSTAT_TIER_WEIGHTS[name]

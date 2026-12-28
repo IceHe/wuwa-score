@@ -19,6 +19,7 @@ from .git_support import find_git
 from .overlay import GRADES, ScoreOverlay, paint_pull_table, score_grade
 from .preferences import (DEFAULT_LIMITS, MODES, load_template_preferences, parse_goals,
                           parse_limits, save_template_preferences)
+from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
     calculate_echo_score, default_template, format_probability, format_template_label,
@@ -38,6 +39,7 @@ class ScoreWindow:
         self.updates = updates
         self.echo = None
         self.analysis = None
+        self.history = []
         self.pinned = self.pinned_score = None
         self.pending_left = None
         self.left_score = None
@@ -52,7 +54,8 @@ class ScoreWindow:
         manual_template = template or self.saved_template
         self.manual_template = manual_template if manual_template in choices else None
         self.last_matched_template = None
-        self.applied_template_label = self.manual_template or default_template()
+        self.active_template = self.manual_template or default_template()
+        self.applied_template_label = self.active_template
         self.update_job = None
         self.program_updated = False
         self.analyzing = False
@@ -448,6 +451,8 @@ class ScoreWindow:
             if update.echo is not None or update.clear:
                 self.echo = update.echo
                 self.pulls = update.pulls
+                if self.echo:
+                    self.remember_echo(self.echo)
                 self.render()
         self.poll_update()
         self.refresh_overlay()
@@ -477,6 +482,18 @@ class ScoreWindow:
         if self.pulls is not None and width >= 300:
             paint_pull_table(self.pull_panel, 1, 1, width - 2, self.pulls)
 
+    @staticmethod
+    def stat_snapshot(echo):
+        return Echo(echo.cost, echo.main_rows, echo.sub_rows)
+
+    def remember_echo(self, echo):
+        # Store only the displayed stats, never frame data, equipment or account context.
+        entry = self.stat_snapshot(echo)
+        if entry in self.history:
+            self.history.remove(entry)
+        self.history.insert(0, entry)
+        del self.history[100:]
+
     def open_analysis(self):
         if self.analysis is None:
             self.analysis = AnalysisWindow(self)
@@ -485,13 +502,19 @@ class ScoreWindow:
             self.analysis.window.lift()
 
     def toggle_pin(self):
-        self.pinned = None if self.pinned else self.echo
+        self.pin_echo(None if self.pinned else self.echo)
+
+    def pin_echo(self, echo):
+        self.pinned = self.stat_snapshot(echo) if echo else None
         self.render()
         if self.pinned and self.analysis:
             self.analysis.switch(2)
 
     def render(self):
         self.left_score = self.pinned_score = None
+        if self.echo is None:
+            automatic = self.last_matched_template if self.auto_match.get() else None
+            self.active_template = automatic or self.manual_template or default_template()
         self._render_current()
         if self.analysis:
             self.analysis.refresh()
