@@ -207,6 +207,10 @@ class ScoreOverlay:
             delta = difference(score.current_score, pinned_score.current_score)
             color = "#65ED96" if delta.startswith("+") else "#FF7272" if delta.startswith("-") else WHITE
             pinned.append((f"较固定 {delta} 分", color))
+        if echo.comparison_pending is True:
+            self._paint_summary(width, height, [(current, grade_color), ("左侧暂未识别", WHITE)],
+                                line_height, padding)
+            return
         if mode != "详细":
             if {"暴击", "暴击伤害"} <= {row.stat_name for row in echo.sub_rows}:
                 current += " · 双暴"

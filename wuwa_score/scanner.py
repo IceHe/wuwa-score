@@ -46,7 +46,7 @@ def _watch_interval(stable_since):
 
 
 def _echo_values(echo):
-    return (echo.cost, echo.equipped_names, echo.context_role_id,
+    return (echo.cost, echo.equipped_names, echo.context_role_id, echo.comparison_pending,
             _echo_values(echo.comparison_left) if echo.comparison_left else None,
             tuple((row.stat_name, row.value) for row in echo.main_rows + echo.sub_rows))
 
@@ -67,10 +67,13 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
     # Restart with fresh models and no stale signatures after a failed scan.
     delay = 1
     while not stop.is_set():
+        started = time.perf_counter()
         try:
             _scan_session(updates, stop, capture, prefer_gpu)
             return
         except Exception:
+            if time.perf_counter() - started >= 30:
+                delay = 1
             logging.exception("Live scan failed")
             updates.put(Update(f"识别异常，{delay} 秒后自动重试", clear=True))
             stop.wait(delay)
@@ -199,16 +202,16 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                     # The selected card and right stats can stay identical across toggles.
                     # Clear old badges before reading the newly exposed value column.
                     if scored.echo.anchors[0].left > .5 and (
-                            comparison_icons_visible(image) != (scored.echo.comparison_left is not None)):
+                            comparison_icons_visible(image) != (scored.echo.comparison_left is not None
+                                                                or scored.echo.comparison_pending)):
                         start_switch(game)
                         stop.wait(WATCH_INTERVAL)
                         continue
                     observed = echo_panel_signature(image, scored.echo)
                     if echo_identity_changed(scored_signature, observed):
-                        left = scored.echo.comparison_left
+                        count = observed.left_count
                         keep_left = False
-                        if left is not None:
-                            count = len(echo_panel_signature(image, left, secondary=True).stats)
+                        if count and count == scored_signature.left_count:
                             keep_left = not echo_panel_changed(
                                 replace(scored_signature, stats=scored_signature.stats[-count:]),
                                 replace(observed, stats=observed.stats[-count:]))
@@ -257,7 +260,12 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                     reader.equipped_names = equipped_names
                     stop.wait(WATCH_INTERVAL)
                     continue
-                scored = None
+                # Hide the score but keep its row count while the panel is present.
+                # Otherwise the next truncated read can look like a new, valid Echo.
+                if reader.panel_seen is True:
+                    reader.equipped_names = equipped_names
+                else:
+                    scored = None
             if retry_transition:
                 # Keep the equipped character across a brief transition into tuning.
                 reader.equipped_names = equipped_names
@@ -296,7 +304,7 @@ def _scan_session(updates, stop, capture, prefer_gpu):
             # when a newer frame might already show different values.
             if any(abs(old.left - new.left) > 0.012 or abs(old.center_y - new.center_y) > 0.012
                    for old, new in zip(scored.echo.anchors, echo.anchors)):
-                scored = Update("已识别当前声骸", echo, game=game)
+                scored = replace(scored, echo=echo)
             scored_signature = echo_panel_signature(image if pixels_changed else latest[0], scored.echo)
             pending = None
             missed = 0
@@ -313,7 +321,8 @@ def _scan_session(updates, stop, capture, prefer_gpu):
                         publish(Update(PARTIAL_ECHO, clear=True, game=game, analyzing=True))
                 stop.wait(WATCH_INTERVAL)
                 continue
-        scored = Update("已识别当前声骸", echo, game=game)
+        status = "已识别右侧声骸，左侧暂未识别" if echo.comparison_pending else "已识别当前声骸"
+        scored = Update(status, echo, game=game)
         scored_signature = signature if pixels_changed else latest_signature
         prefer_tuning = echo.anchors[0].left < 0.5
         pending = None

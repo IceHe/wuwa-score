@@ -10,6 +10,9 @@ from PIL import ImageGrab
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
 _user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
+_user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+_user32.GetSystemMetrics.restype = ctypes.c_int
+SM_CXSCREEN, SM_CYSCREEN = 0, 1
 _user32.GetForegroundWindow.argtypes = []
 _user32.GetForegroundWindow.restype = wintypes.HWND
 _user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
@@ -62,7 +65,11 @@ def capture_game():
     game = foreground_game()
     if game is None:
         return None
-    image = ImageGrab.grab(bbox=game.bounds, all_screens=True)
+    # Pillow copies the desktop before cropping the requested rectangle.
+    left, top, right, bottom = game.bounds
+    primary = (left >= 0 and top >= 0 and right <= _user32.GetSystemMetrics(SM_CXSCREEN)
+               and bottom <= _user32.GetSystemMetrics(SM_CYSCREEN))
+    image = ImageGrab.grab(bbox=game.bounds, all_screens=not primary)
     if foreground_game() != game:
         return None
     return image, game

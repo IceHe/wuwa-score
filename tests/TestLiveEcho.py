@@ -30,6 +30,15 @@ def sample(value, *, card=None):
 
 
 class TestLiveEcho(unittest.TestCase):
+    def test_retry_delay_resets_after_a_long_running_session(self):
+        stop = Mock()
+        stop.is_set.side_effect = [False, False, False, True]
+        with (patch("wuwa_score.scanner._scan_session", side_effect=RuntimeError),
+              patch("wuwa_score.scanner.time.perf_counter", side_effect=[0, 1, 2, 3, 5, 65]),
+              self.assertLogs(level="ERROR")):
+            scan_live(queue.SimpleQueue(), stop)
+        self.assertEqual([call.args[0] for call in stop.wait.call_args_list], [1, 2, 1])
+
     def test_recovers_from_load_and_cpu_inference_failures(self):
         frames = [sample(10)[0]] * 5
         stop = Mock(is_set=lambda: not frames)
@@ -154,6 +163,22 @@ class TestLiveEcho(unittest.TestCase):
         self.assertIn("OCR", updates.get_nowait().status)
         self.assertEqual(updates.get_nowait().echo, echo)
         self.assertTrue(updates.empty())
+
+    def test_persistent_lost_row_cannot_be_republished_as_an_extra_free_slot(self):
+        frame, base = sample(10, card=170)
+        complete = replace(base, sub_rows=(StatRow("暴击", 7.5, "7.5%"),),
+                           anchors=base.anchors + (StatAnchor(.8, .30),), stat_end=.35)
+        truncated = replace(base, stat_end=.35)
+        covered, _ = sample(14, card=170)
+        frames = [frame] * 3 + [covered] * 8 + [frame] * 2
+        updates = queue.SimpleQueue()
+        reader = Mock(equipped_names=(), panel_seen=True)
+        reader.read.side_effect = [complete] + [truncated] * 8 + [complete]
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(updates, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(0), GAME))
+        events = [updates.get_nowait() for _ in range(updates.qsize())]
+        self.assertEqual([event.echo for event in events if event.echo], [complete, complete])
+        self.assertEqual(events[2].status, PARTIAL_ECHO)
 
     def test_visible_panel_with_missing_rows_reports_partial_then_recovers(self):
         frame, echo = sample(10, card=170)

@@ -74,6 +74,7 @@ class Echo:
     stat_end: float | None = None
     context_role_id: str | None = None
     comparison_left: "Echo | None" = None
+    comparison_pending: bool = False
 
     @property
     def equipped_template(self):

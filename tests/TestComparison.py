@@ -31,6 +31,30 @@ class TestComparison(unittest.TestCase):
         self.assertIn("较固定 -1.78 分", labels)
 
     @patch("wuwa_score.ocr.selected_portrait", return_value=None)
+    @patch("wuwa_score.ocr.comparison_icons_visible", return_value=True)
+    def test_unreadable_left_keeps_right_crop_isolated(self, _icons, _portrait):
+        image = Image.new("RGB", (1600, 900))
+        reader = EchoReader(Mock())
+        right = panel([("重击", "9.4%")])
+
+        def boxes(key, crop, *_args, **_kwargs):
+            if key in (("panel", "right"), ("stats", "right")):
+                self.assertEqual(crop.width, round(1600 * .223))
+                return right
+            self.assertNotEqual(key, ("panel", False))
+            return []
+
+        reader._read_boxes = boxes
+        echo = reader.read(image, prefer_tuning=False)
+        self.assertTrue(echo.comparison_pending)
+        self.assertIsNone(echo.comparison_left)
+        self.assertEqual(echo.sub_rows[0].value, 9.4)
+        changed = image.copy()
+        ImageDraw.Draw(changed).rectangle((1190, 255, 1210, 275), fill="white")
+        self.assertTrue(echo_panel_changed(echo_panel_signature(image, echo),
+                                           echo_panel_signature(changed, echo)))
+
+    @patch("wuwa_score.ocr.selected_portrait", return_value=None)
     def test_independent_columns_and_left_only_changes(self, _portrait):
         image = Image.new("RGB", (1600, 900))
         reader = EchoReader.__new__(EchoReader)

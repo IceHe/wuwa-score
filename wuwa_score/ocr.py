@@ -29,6 +29,7 @@ class PanelSignature:
     stats: tuple
     title: tuple | None
     card: tuple[float, float] | None
+    left_count: int = 0
 
 
 def _stat_columns(width, height, echo):
@@ -59,7 +60,9 @@ def _selected_card(image):
     panel = image.crop((0, round(height * 0.11),
                         round(min(width, height * 16 / 9) * 0.46), round(height * 0.89)))
     size = (round(panel.width * 450 / height), round(panel.height * 450 / height))
-    scaled = panel.convert("RGB").resize(size, Image.Resampling.BILINEAR)
+    scaled = panel.resize(size, Image.Resampling.BILINEAR)
+    if scaled.mode != "RGB":
+        scaled = scaled.convert("RGB")
     hsv = cv2.cvtColor(np.asarray(scaled), cv2.COLOR_RGB2HSV)
     gold = cv2.inRange(hsv, (13, 26, 177), (41, 220, 255))
     horizontal = cv2.morphologyEx(gold, cv2.MORPH_OPEN, np.ones((1, 21), np.uint8))
@@ -118,13 +121,20 @@ def echo_panel_signature(image, echo, *, secondary=False):
         title = _text_signature(image, (box.x * width, box.y * height,
                                         box.right * width, (box.y + box.height) * height))
     stats = tuple(_text_signature(image, region) for region in regions)
+    left_count = 0
     if echo.comparison_left is not None:
-        stats += echo_panel_signature(image, echo.comparison_left, secondary=True).stats
+        left = echo_panel_signature(image, echo.comparison_left, secondary=True)
+        left_count = len(left.stats)
+        stats += left.stats
+    elif echo.comparison_pending:
+        # Retry the left column when the obscured text becomes visible.
+        stats += (_text_signature(image, (width - .418 * layout_width, height * .13,
+                                          width - .23 * layout_width, height * .46)),)
     elif not tuning and not secondary:
         # A comparison can open without changing the selected Echo.
         stats += (_text_signature(image, (width - .41 * layout_width, height * .21,
                                           width - .32 * layout_width, height * .28)),)
-    return PanelSignature(stats, title, None if tuning or secondary else _selected_card(image))
+    return PanelSignature(stats, title, None if tuning or secondary else _selected_card(image), left_count)
 
 
 def echo_identity_changed(before, after):
@@ -145,8 +155,12 @@ def echo_identity_changed(before, after):
 
 def echo_panel_changed(before, after):
     # Check bands separately so a changed digit can outweigh a still panel.
+    if len(before.stats) != len(after.stats):
+        return True
     band = np.ones(10, dtype=np.int32)
     for (old, old_text), (new, new_text) in zip(before.stats, after.stats):
+        if old.shape != new.shape:
+            return True
         changed = (old_text | new_text) & (cv2.absdiff(old, new) >= 35)
         counts = np.count_nonzero(changed, axis=1)
         if np.convolve(counts, band, mode="valid").max() >= 22:
@@ -192,7 +206,8 @@ class EchoReader:
     def read(self, image, *, prefer_tuning=True, reference=None):
         self.panel_seen = False
         self.roster_seen = False
-        image = image.convert("RGB")
+        if image.mode != "RGB":
+            image = image.convert("RGB")
         width, height = image.size
         if height > 1080:
             image = image.resize((round(width * 1080 / height), 1080), Image.Resampling.LANCZOS)
@@ -225,7 +240,7 @@ class EchoReader:
             else:
                 origin = right_edge
                 panel = image.crop((right_edge, 0, width, round(height * 0.83)))
-            left = None
+            left = side = None
             if not tuning:
                 # The normal detail crop includes the neighbouring value column.
                 # Split before pairing labels with numbers, even for different levels.
@@ -245,13 +260,14 @@ class EchoReader:
                                                 reference=reference.comparison_left if reference else None,
                                                 side="left")
                         self._left_cache = (key, left) if left is not None else None
-                    if left is not None:
-                        origin = split
-                        panel = image.crop((split, 0, width, panel.height))
+                    # Never mix neighbouring values into the right panel, even
+                    # when the left OCR fails during an animation.
+                    side = "right"
+                    origin = split
+                    panel = image.crop((split, 0, width, panel.height))
             if left is None:
                 self._left_cache = None
             echo = None
-            side = "right" if left else None
             if reference is not None and tuning == (reference.anchors[0].left < 0.5):
                 masked = _mask_stat_columns(panel, width, height, origin, reference)
                 echo = self._read_panel(masked, width, height, origin_x=origin, tuning=tuning,
@@ -272,7 +288,8 @@ class EchoReader:
             else:
                 context_role = self.resonator.slot_role
                 self.resonator.missed = 0
-            return replace(echo, comparison_left=left, equipped_names=self.equipped_names, context_role_id=context_role)
+            return replace(echo, comparison_left=left, comparison_pending=side == "right" and left is None,
+                           equipped_names=self.equipped_names, context_role_id=context_role)
         self.equipped_names = ()
         self.resonator.missing()
         return None
@@ -332,7 +349,7 @@ class EchoReader:
         return replace(echo, anchors=anchors, title=title)
 
     def _read_boxes(self, key, panel, height, *, top=0, scale=1.0):
-        signature = (panel.size, height, top, panel.tobytes())
+        signature = (panel.size, height, top, scale, panel.tobytes())
         previous = self.previous.get(key)
         if previous is not None and previous[0] == signature:
             return previous[1]
