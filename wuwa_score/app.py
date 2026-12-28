@@ -12,6 +12,7 @@ from tkinter import messagebox, ttk
 import webbrowser
 
 from .analysis_window import AnalysisWindow
+from .timing import timings
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
@@ -23,7 +24,7 @@ from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
     calculate_echo_score, default_template, format_probability, format_template_label,
-    reload_templates, substat_tier_label, template_names,
+    preview_score, reload_templates, substat_tier_label, template_names,
 )
 from .template_selector import TemplateSelector
 
@@ -37,6 +38,8 @@ class ScoreWindow:
     def __init__(self, root, template, updates):
         self.root = root
         self.updates = updates
+        self.last_sequence = 0
+        self.quick_polls = 0
         self.echo = None
         self.analysis = None
         self.history = []
@@ -433,17 +436,34 @@ class ScoreWindow:
         messagebox.showerror(title, details, parent=self.root)
 
     def poll(self):
-        for _ in range(10):
+        events = []
+        for _ in range(64):
             try:
                 update = self.updates.get_nowait()
             except queue.Empty:
                 break
+            if not isinstance(update, GpuStatus) and update.sequence:
+                if update.sequence <= self.last_sequence:
+                    continue
+                self.last_sequence = update.sequence
+            # Coalesce pending paints but preserve explicit clears, pulls and device events.
+            if (events and getattr(events[-1], "echo", None) and
+                    (getattr(update, "echo", None) or (getattr(update, "clear", False) and not update.keep_left))):
+                events[-1] = update
+            else:
+                events.append(update)
+        painted = None
+        for update in events:
             if isinstance(update, GpuStatus):
                 self.update_gpu_status(update)
                 continue
+            timings.end("ui_queue", update.queued)
+            painted = update
             self.status.set(update.status)
-            if update.keep_left and self.game == update.game and self.left_score is not None:
-                self.pending_left = (self.echo, self.left_score, self.applied_template_label)
+            if update.left_only:
+                self.pending_left = update.left_only
+            elif update.keep_left and self.game == update.game and self.left_score is not None:
+                self.pending_left = self.echo.comparison_left
             elif not update.keep_left:
                 self.pending_left = None
             self.game = update.game
@@ -451,12 +471,20 @@ class ScoreWindow:
             if update.echo is not None or update.clear:
                 self.echo = update.echo
                 self.pulls = update.pulls
-                if self.echo:
+                if self.echo and not self.echo.review:
                     self.remember_echo(self.echo)
                 self.render()
         self.poll_update()
         self.refresh_overlay()
-        self.root.after(60, self.poll)
+        if painted and painted.echo and painted.started is not None and self.overlay.drawn is not None:
+            key = "preview" if (painted.echo.review or (painted.echo.comparison_left
+                                 and painted.echo.comparison_left.review)) else "confirmed"
+            self.root.after_idle(timings.end, "observed_to_ui_" + key, painted.started)
+        if events:
+            self.quick_polls = 10
+        elif self.quick_polls:
+            self.quick_polls -= 1
+        self.root.after(20 if self.quick_polls else 60, self.poll)
 
     def refresh_overlay(self):
         if not self.overlay_enabled.get() or self.game is None or foreground_game() != self.game:
@@ -464,9 +492,11 @@ class ScoreWindow:
         elif self.pulls is not None:
             self.overlay.show(self.game, pulls=self.pulls)
         elif self.analyzing and self.pending_left:
-            echo, left_score, template = self.pending_left
-            self.overlay.show(self.game, echo, None, template, mode=self.overlay_mode.get(),
-                              limits=self.limits, left_score=left_score)
+            left = self.pending_left
+            # A missing candidate has no right-side geometry. Only the left badge is painted.
+            self.overlay.show(self.game, left, None, self.active_template,
+                              mode=self.overlay_mode.get(), limits=self.limits,
+                              left_score=preview_score(self.active_template, left))
         elif self.analyzing:
             self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
@@ -505,6 +535,8 @@ class ScoreWindow:
         self.pin_echo(None if self.pinned else self.echo)
 
     def pin_echo(self, echo):
+        if echo and echo.review:
+            return
         self.pinned = self.stat_snapshot(echo) if echo else None
         self.render()
         if self.pinned and self.analysis:
@@ -518,6 +550,12 @@ class ScoreWindow:
         self._render_current()
         if self.analysis:
             self.analysis.refresh()
+
+    def score_panel(self, template, echo, *, preview=False):
+        if echo.review or preview:
+            return preview_score(template, echo)
+        return calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows,
+                                    target=self.target, threshold=self.threshold)
 
     def _render_current(self):
         if self.pulls is not None:
@@ -545,38 +583,37 @@ class ScoreWindow:
         echo = self.echo
         automatic = self.auto_match.get()
         matched = echo.automatic_template if automatic else None
-        if matched is not None:
+        if matched is not None and not echo.review:
             self.last_matched_template = matched
-        automatic_template = self.last_matched_template if automatic else None
+        automatic_template = (matched or self.last_matched_template) if automatic else None
         template = automatic_template or self.manual_template or default_template()
         self.active_template = template
         if self.pinned:
-            self.pinned_score = calculate_echo_score(
-                template, self.pinned.cost, self.pinned.main_rows, self.pinned.sub_rows,
-                target=self.target, threshold=self.threshold)
+            self.pinned_score = self.score_panel(template, self.pinned, preview=bool(echo.review))
         self.applied_template_label = format_template_label(
             template, automatic=matched is not None,
             reused=automatic_template is not None and matched is None,
             user_specified=self.manual_template is not None or not automatic,
         )
-        score = calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows,
-                                     target=self.target, threshold=self.threshold)
+        score = self.score_panel(template, echo)
         left = echo.comparison_left
-        self.left_score = calculate_echo_score(
-            template, left.cost, left.main_rows, left.sub_rows,
-            target=self.target, threshold=self.threshold,
-        ) if left else None
-        self.forecast.set(f"≥ {score.target:g} 分  {format_probability(score.target_probability)}"
-                          f"    ·    期望 {score.expected_score:.2f}")
-        self.advice.set(score.advice)
+        self.left_score = self.score_panel(template, left, preview=True) if left else None
+        if echo.review:
+            for variable in (self.potential, self.double_crit, self.potential_probability, self.forecast):
+                variable.set("—")
+            self.advice.set("暂估 · " + echo.review)
+        else:
+            self.forecast.set(f"≥ {score.target:g} 分  {format_probability(score.target_probability)}"
+                              f"    ·    期望 {score.expected_score:.2f}")
+            self.advice.set(score.advice)
+            self.potential.set(f"{score.potential_score:.2f}")
+            self.double_crit.set(f"{score.double_crit_probability:.2%}")
+            self.potential_probability.set(format_probability(score.potential_score_probability))
         self.score = score
         grade, color = score_grade(score.current_score, self.limits)
         self.grade.configure(text=grade, fg=color)
         self.current_label.configure(fg=color)
         self.current.set(f"{score.current_score:.2f}")
-        self.potential.set(f"{score.potential_score:.2f}")
-        self.double_crit.set(f"{score.double_crit_probability:.2%}")
-        self.potential_probability.set(format_probability(score.potential_score_probability))
         self.cost.set(f"{echo.cost} COST   ·   {self.applied_template_label}")
         for index, (row, points) in enumerate(zip(echo.main_rows + echo.sub_rows, score.row_scores)):
             main = index < len(echo.main_rows)
@@ -599,6 +636,7 @@ def run(template):
     finally:
         stop.set()
         worker.join()
+        timings.save()
         if window.update_job is not None:
             _, output, _, _ = window.update_job
             output.close()

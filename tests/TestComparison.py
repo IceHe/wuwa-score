@@ -148,3 +148,6 @@ class TestComparison(unittest.TestCase):
         self.assertIn("3", labels)
         self.assertNotIn("3", render("标准"))
         self.assertNotIn("8.10", render("极简"))
+        echo = replace(echo, comparison_left=replace(left, review="复核中"))
+        self.assertIn("暂估 0.00", render("极简"))
+        self.assertIn("复核中", render("详细"))

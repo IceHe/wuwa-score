@@ -102,6 +102,19 @@ class TestEchoRecognition(unittest.TestCase):
         self.assertEqual(("stat-row", False, 6), reader._read_boxes.call_args.args[0])
         self.assertLess(reader._read_boxes.call_args.args[1].height, 40)
 
+    def test_orphaned_last_number_is_not_an_unused_slot(self):
+        boxes = detail_boxes()
+        self.assertIsNone(find_echo(boxes[:-2] + boxes[-1:], tuning=False))
+
+    def test_square_icon_and_pair_confidence(self):
+        from dataclasses import replace
+        boxes = detail_boxes()
+        boxes[2] = replace(boxes[2], text="■治疗效果加成", confidence=.97)
+        boxes[3] = replace(boxes[3], confidence=.78)
+        echo = find_echo(boxes, tuning=False)
+        self.assertEqual(echo.confidences[0], .78)
+        self.assertEqual(echo.main_rows[0].stat_name, "治疗效果加成")
+
     def test_unrolled_echo_keeps_zero_substats(self):
         boxes = detail_boxes()[:6]
         self.assertEqual((), find_echo(boxes, tuning=False).sub_rows)

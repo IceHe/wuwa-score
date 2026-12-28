@@ -124,6 +124,34 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertFalse(view.table.get_children())
             self.assertEqual(window.pinned, oldest)
 
+    def test_preview_does_not_leak_into_forecasts_pin_or_history(self):
+        from dataclasses import replace
+        from wuwa_score.scanner import Update
+        echo = Echo(3, (), (StatRow("暴击", 7.5, "7.5%"),))
+        with score_window() as window:
+            window.echo = echo
+            window.render()
+            window.open_analysis()
+            window.analysis.switch(1)
+            preview = replace(echo, review="复核中")
+            window.updates.put(Update("暂估", echo=preview, sequence=2))
+            with patch.object(app, "calculate_echo_score", side_effect=AssertionError):
+                window.poll()
+            self.assertFalse(window.analysis.table.get_children())
+            self.assertFalse(window.history)
+            self.assertEqual(window.forecast.get(), "—")
+            self.assertEqual(window.potential.get(), "—")
+            self.assertIn("复核中", window.advice.get())
+            window.toggle_pin()
+            self.assertIsNone(window.pinned)
+            window.updates.put(Update("确认", echo=echo, sequence=3))
+            window.updates.put(Update("过期", echo=preview, sequence=1))
+            window.poll()
+            self.assertEqual(window.history, [echo])
+            self.assertNotEqual(window.forecast.get(), "—")
+            self.assertTrue(window.analysis.table.get_children())
+            self.assertEqual(window.status.get(), "确认")
+
     def test_grades_and_boundaries(self):
         for points, expected in [(45, "SSS"), (44.99, "SS"), (42, "SS"), (40, "S"),
                                  (35, "A"), (30, "B"), (29.99, "C")]:

@@ -109,13 +109,19 @@ class AnalysisWindow:
         app = self.owner
         self.table.delete(*self.table.get_children())
         self.pin.configure(text="取消固定" if app.pinned else "固定当前",
-                           state="normal" if app.pinned or app.score else "disabled")
+                           state="normal" if app.pinned or (app.score and not app.echo.review) else "disabled")
         if self.index == 3:
             self.clear.pack(side="right", padx=4)
             self.history()
             self.table.yview_moveto(0)
             return
         self.clear.pack_forget()
+        if app.score and app.echo.review:
+            self.title.set(f"暂估 {app.score.current_score:.2f} 分  ·  {app.echo.review}")
+            self.summary.set("确认词条后显示分析结果")
+            self.table.configure(columns=())
+            self.note.set("")
+            return
         if app.score is None:
             self.title.set("等待识别声骸")
             self.summary.set("已保留固定声骸" if app.pinned else "打开声骸详情、强化或对比页面")

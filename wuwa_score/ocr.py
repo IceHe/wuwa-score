@@ -2,12 +2,15 @@
 
 from dataclasses import dataclass, replace
 import logging
+import os
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 from onnxocr.onnx_paddleocr import ONNXPaddleOcr
 
+from . import layout
+from .timing import timings
 from .recognition import TextBox, clean, find_echo, find_equipped_names, missing_stat_lines, stat_region
 from .resonator import ResonatorTracker, selected_portrait
 
@@ -113,6 +116,8 @@ def echo_panel_signature(image, echo, *, secondary=False):
                             (value_left, top, value_right, bottom)))
     tuning = label_left < width / 2
     if not tuning:
+        # A new selection can occupy the same slot and have identical numbers.
+        regions.append((label_left, height * .13, value_right, height * .21))
         regions.append((label_left, height * 0.85, max(label_right, label_left + height * 0.22),
                         height * 0.90))
     title = None
@@ -139,7 +144,8 @@ def echo_panel_signature(image, echo, *, secondary=False):
 
 def echo_identity_changed(before, after):
     if before.card is not None and after.card is not None:
-        return max(abs(old - new) for old, new in zip(before.card, after.card)) >= 8
+        if max(abs(old - new) for old, new in zip(before.card, after.card)) >= 8:
+            return True
     if before.title is None or after.title is None:
         return False
     old, old_text = before.title
@@ -187,31 +193,39 @@ def _mask_stat_columns(panel, width, height, origin, reference):
 
 class EchoReader:
     _left_cache = None
+    fast_enabled = False
 
     def __init__(self, model=None):
         self.model = model if model is not None else ONNXPaddleOcr(use_openvino=True, **OCR_OPTIONS)
+        self.cells = layout.CellCache(self.model)
         self.previous = {}
+        self.layouts = {}
+        self.fast_enabled = os.environ.get("WUWA_OCR_FAST", "1") != "0"
+        self.fast_hits = self.grid_hits = 0
+        self.grid_enabled = os.environ.get("WUWA_OCR_GRID", "1") != "0"
         self.equipped_names = ()
         self.resonator = ResonatorTracker()
 
     def reset_resonator(self):
         self._left_cache = None
+        if self.fast_enabled:
+            self.layouts.clear()
         self.resonator.reset()
 
     def use_model(self, model):
         self.model = model
+        self.cells = layout.CellCache(model)
         self.previous.clear()
+        self.layouts.clear()
         self._left_cache = None
 
     def read(self, image, *, prefer_tuning=True, reference=None):
+        self.visible_left = None
         self.panel_seen = False
         self.roster_seen = False
         if image.mode != "RGB":
             image = image.convert("RGB")
         width, height = image.size
-        if height > 1080:
-            image = image.resize((round(width * 1080 / height), 1080), Image.Resampling.LANCZOS)
-            width, height = image.size
 
         # The left and right panels anchor to their respective window edges
         # on wider displays. Size their search areas from the 16:9 layout.
@@ -249,17 +263,22 @@ class EchoReader:
                 if comparison_icons_visible(image):
                     # Keep title, COST and all possible rows. Ignore animated skills,
                     # equipment badges and the scores outside the panel.
-                    detail = image.crop((width - round(layout_width * .418), round(height * .13),
-                                         width - round(layout_width * .23), round(height * .46)))
-                    key = (image.size, detail.tobytes())
+                    detail = image.crop((start, round(height * .10), split, round(height * .51)))
+                    key = (image.size, layout.digest(detail))
                     if self._left_cache is not None and self._left_cache[0] == key:
                         left = self._left_cache[1]
                     else:
-                        neighbour = image.crop((start, 0, split, panel.height))
-                        left = self._read_panel(neighbour, width, height, origin_x=start, tuning=False,
-                                                reference=reference.comparison_left if reference else None,
-                                                side="left")
+                        if self.fast_enabled and self.grid_enabled:
+                            left = layout.read_grid(image, self.cells, left=True)
+                        if left is None:
+                            neighbour = image.crop((start, 0, split, panel.height))
+                            left = self._read_panel(neighbour, width, height, origin_x=start, tuning=False,
+                                                    reference=reference.comparison_left if reference else None,
+                                                    side="left")
+                        else:
+                            self.grid_hits += 1
                         self._left_cache = (key, left) if left is not None else None
+                    self.visible_left = left
                     # Never mix neighbouring values into the right panel, even
                     # when the left OCR fails during an animation.
                     side = "right"
@@ -267,8 +286,19 @@ class EchoReader:
                     panel = image.crop((split, 0, width, panel.height))
             if left is None:
                 self._left_cache = None
-            echo = None
-            if reference is not None and tuning == (reference.anchors[0].left < 0.5):
+            key = side or tuning
+            end = origin + panel.width
+            echo = (layout.reuse(image, self.layouts.get(key), origin, end, self.cells)
+                    if self.fast_enabled else None)
+            if echo is not None:
+                self.fast_hits += 1
+                self.panel_seen = True
+            elif self.fast_enabled and self.grid_enabled and not tuning:
+                echo = layout.read_grid(image, self.cells)
+                if echo is not None:
+                    self.grid_hits += 1
+                    self.panel_seen = True
+            if echo is None and reference is not None and tuning == (reference.anchors[0].left < 0.5):
                 masked = _mask_stat_columns(panel, width, height, origin, reference)
                 echo = self._read_panel(masked, width, height, origin_x=origin, tuning=tuning,
                                         reference=reference, side=side)
@@ -276,6 +306,8 @@ class EchoReader:
                 full = self._read_panel(panel, width, height, origin_x=origin, tuning=tuning, side=side)
                 if echo is None or (full is not None and len(full.sub_rows) > len(echo.sub_rows)):
                     echo = full
+            if self.fast_enabled:
+                self.layouts[key] = layout.remember(image, echo, origin, end)
             if echo is None:
                 continue
             if not tuning:
@@ -300,7 +332,8 @@ class EchoReader:
                                                      scale=max(1, 720 / image.height))}
 
     def _read_panel(self, panel, width, height, *, origin_x, tuning, reference=None, side=None):
-        boxes = self._read_boxes(("panel", side or tuning), panel, height)
+        # Downsample only the active crop. Keep original pixels for local retries.
+        boxes = self._read_boxes(("panel", side or tuning), panel, height, scale=min(1., 1080 / height))
         region = stat_region(boxes, tuning=tuning)
         if region is None or region[1] <= region[0]:
             return None
@@ -329,11 +362,18 @@ class EchoReader:
             start = round(height * (top - 0.01))
             end = min(panel.height, round(height * (bottom + 0.01)))
             stats = panel.crop((0, start, panel.width, end))
-            detailed = self._read_boxes(("stats", side or tuning), stats, height, top=start, scale=1.5)
+            detailed = self._read_boxes(("stats", side or tuning), stats, height, top=start, scale=min(1.5, 1620 / height))
             context = [box for box in boxes if not top <= box.center_y < bottom]
             reread = find_echo(context + detailed, tuning=tuning, region=region)
             if reread is not None and (echo is None or len(reread.sub_rows) > len(echo.sub_rows)):
                 echo = reread
+            elif reread and len(reread.sub_rows) == len(echo.sub_rows):
+                # A second legal tier can disagree with a confident first pass.
+                rows = echo.main_rows + echo.sub_rows
+                others = reread.main_rows + reread.sub_rows
+                conflicts = tuple((i, b, reread.confidences[i]) for i, (a, b) in enumerate(zip(rows, others))
+                                  if (a.stat_name, a.value) != (b.stat_name, b.value))
+                echo = replace(echo, conflicts=conflicts)
         if echo is None:
             return None
 
@@ -342,24 +382,31 @@ class EchoReader:
             return None if x is None else (origin_x + x * panel.width) / width
 
         anchors = tuple(replace(anchor, left=client_x(anchor.left), label_right=client_x(anchor.label_right),
-                                value_right=client_x(anchor.value_right)) for anchor in echo.anchors)
+                                value_right=client_x(anchor.value_right), value_left=client_x(anchor.value_left)) for anchor in echo.anchors)
         title = echo.title
         if title is not None:
             title = replace(title, x=client_x(title.x), right=client_x(title.right))
         return replace(echo, anchors=anchors, title=title)
 
     def _read_boxes(self, key, panel, height, *, top=0, scale=1.0):
-        signature = (panel.size, height, top, scale, panel.tobytes())
+        signature = (panel.size, height, top, scale, layout.digest(panel))
         previous = self.previous.get(key)
         if previous is not None and previous[0] == signature:
             return previous[1]
 
+        # Uniform backgrounds cannot contain a text edge (e.g. no equipment badge).
+        low, high = panel.convert("L").getextrema()
+        if high - low < 12:
+            self.previous[key] = signature, []
+            return []
         sample = panel
         if scale != 1.0:
             size = (round(panel.width * scale), round(panel.height * scale))
-            sample = panel.resize(size, Image.Resampling.BICUBIC)
+            sample = panel.resize(size, Image.Resampling.LANCZOS if scale < 1 else Image.Resampling.BICUBIC)
         bgr = cv2.cvtColor(np.asarray(sample), cv2.COLOR_RGB2BGR)
+        started = timings.start()
         polygons, texts = self.model(bgr, cls=False)
+        timings.end("full_detection_and_recognition", started)
         boxes = []
         if polygons is not None:
             y_scale = panel.height / sample.height / height
@@ -369,7 +416,7 @@ class EchoReader:
                 xs, ys = zip(*points)
                 boxes.append(TextBox(
                     clean(text), min(xs) / sample.width, top / height + min(ys) * y_scale,
-                    max(xs) / sample.width, (max(ys) - min(ys)) * y_scale,
+                    max(xs) / sample.width, (max(ys) - min(ys)) * y_scale, float(confidence),
                 ))
         self.previous[key] = signature, boxes
         return boxes

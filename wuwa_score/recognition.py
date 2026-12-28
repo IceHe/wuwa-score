@@ -1,6 +1,6 @@
 """Read the stat rows of a single Chinese Echo panel."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import re
 from statistics import median
 import unicodedata
@@ -22,7 +22,7 @@ STAT_ALIASES = {
 STAT_NAMES = set(SUBSTAT_TIERS).union(
     *(primary for primary, _ in MAX_MAINSTAT_VALUES.values())
 )
-STAT_LABEL_PREFIX = "+✦✧✶✷·•・●▪Xx×@"
+STAT_LABEL_PREFIX = "+✦✧✶✷·•・●▪■Xx×@"
 NUMBER = r"(?:\+?\d+(?:[.,]\d+)*%?|[.·。]\d{2,4})"
 INLINE_STAT = re.compile(rf"(.+?)({NUMBER})$")
 COST = re.compile(r"(?:COST|C0ST)[:：]?([134])?", re.IGNORECASE)
@@ -42,6 +42,7 @@ class TextBox:
     y: float
     right: float
     height: float
+    confidence: float = field(default=1.0, compare=False)
 
     @property
     def center_y(self):
@@ -61,6 +62,7 @@ class StatAnchor:
     center_y: float
     label_right: float | None = None
     value_right: float | None = None
+    value_left: float | None = None
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,9 @@ class Echo:
     context_role_id: str | None = None
     comparison_left: "Echo | None" = None
     comparison_pending: bool = False
+    review: str = ""
+    confidences: tuple[float, ...] = field(default=(), compare=False, repr=False)
+    conflicts: tuple[tuple[int, StatRow, float], ...] = field(default=(), compare=False, repr=False)
 
     @property
     def equipped_template(self):
@@ -165,6 +170,7 @@ def _rows(boxes):
             value = min(matches, key=lambda item: (abs(item.right - column), -item.right))
             values.remove(value)
             row = _stat_row(box.text, value.text)
+            box = replace(box, confidence=min(box.confidence, value.confidence))
         else:
             value = None
             row = None
@@ -243,14 +249,25 @@ def find_echo(boxes, *, tuning, region=None):
         centers = [box.center_y for box, _, _, _ in pairs]
         if any(second - first > 0.065 for first, second in zip(centers, centers[1:])):
             return None
+    # An orphaned value below the last named row is not an unused tuning slot.
+    column = median(pair[3] for pair in pairs)
+    last = pairs[-1][0].center_y
+    if any(last + .016 < box.center_y < min(bottom, last + .065)
+           and abs(box.right - column) < .025 and re.fullmatch(NUMBER, box.text)
+           for box in boxes):
+        return None
     cost_boxes = [box for box in boxes if box.center_y < pairs[0][0].center_y]
     cost = _infer_cost(cost_boxes, primary, fixed)
     if cost is None:
         return None
-    anchors = tuple(StatAnchor(box.x, box.center_y, label_right, value_right)
-                    for box, _, label_right, value_right in pairs)
+    anchors = tuple(
+        StatAnchor(box.x, box.center_y, label_right, value_right,
+                   next((v.x for v in boxes if v.text == row.value_text and v.right == value_right
+                         and _same_line(box, v)), None))
+        for box, row, label_right, value_right in pairs)
     title = next((box for box in sorted(cost_boxes, key=lambda item: item.y)
                   if 0.09 <= box.center_y <= 0.17 and abs(box.x - anchors[0].left) <= 0.12
                   and re.fullmatch(r"[\u3400-\u9fff]{2,16}", box.text)
                   and box.text not in LEFT_HEADINGS + RIGHT_HEADINGS), None)
-    return Echo(cost, (primary, fixed), tuple(sub_rows), anchors=anchors, title=title, stat_end=bottom)
+    return Echo(cost, (primary, fixed), tuple(sub_rows), anchors=anchors, title=title, stat_end=bottom,
+                confidences=tuple(box.confidence for box, *_ in pairs))

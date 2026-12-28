@@ -197,11 +197,14 @@ class ScoreOverlay:
                        for index, line in enumerate(status.splitlines())]
             self._paint_summary(width, height, summary, line_height, padding)
             return
-        if left_score is not None and echo.comparison_left is not None:
+        if left_score is not None and (echo.comparison_left is not None or score is None):
             self._paint_comparison(width, height, echo, score, left_score, template, mode, limits)
             return
         grade, grade_color = score_grade(score.current_score, limits)
         current = f"{score.current_score:.2f} 分 · {grade}"
+        review = echo.review if isinstance(echo.review, str) else ""
+        if review:
+            current += f" · 暂估{review}"
         pinned = []
         if pinned_score is not None:
             delta = difference(score.current_score, pinned_score.current_score)
@@ -215,7 +218,7 @@ class ScoreOverlay:
             if {"暴击", "暴击伤害"} <= {row.stat_name for row in echo.sub_rows}:
                 current += " · 双暴"
             summary = [(current, grade_color), *pinned]
-            if mode == "标准":
+            if mode == "标准" and not review:
                 summary.extend([
                     (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
                     (f"≥ {score.target:g} 分 {format_probability(score.target_probability)}", WHITE),
@@ -258,6 +261,10 @@ class ScoreOverlay:
                 self.canvas.create_text(badge_right - badge_width + padding, y, text=f"{rank}档",
                                         anchor="w", fill=color, font=self.text_font)
 
+        if review:
+            self._paint_summary(width, height, [(f"暂估 · {review}", HIGH_TIER_COLOR), *pinned],
+                                line_height, padding)
+            return
         summary = (
             *pinned,
             (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
@@ -295,26 +302,31 @@ class ScoreOverlay:
         else:
             delta = round(score.current_score - left_score.current_score, 2)
             label = difference(score.current_score, left_score.current_score)
+            if echo.review or echo.comparison_left.review:
+                label = "暂估 " + label
             color = "#65ED96" if delta > 0 else "#FF7272" if delta < 0 else "#FFFFFF"
             name_width = self.text_font.measure(caption)
             diff_width = self.text_font.measure(label)
             badge(center - diff_width // 2 - 6, header_y, caption, MAIN_COLOR, self.text_font, 6)
             badge(center + name_width // 2 + 6, header_y, label, color, self.text_font, 6)
-        panels = ((echo.comparison_left, left_score, left_edge, -1), (echo, score, right_edge, 1))
+        panels = ((echo.comparison_left or echo, left_score, left_edge, -1), (echo, score, right_edge, 1))
         if score is None:
             panels = panels[:1]
-        for _, result, edge, direction in panels:
+        for item, result, edge, direction in panels:
             grade, color = score_grade(result.current_score, limits)
             total = f"{result.current_score:.2f} 分 · {grade}"
             x = edge + direction * (round(layout * .017) - self.text_font.measure(total) // 2)
             badge(x, header_y, total, color, self.text_font, 5)
+            if item.review:
+                badge(x, header_y - self.text_font.metrics("linespace") - 5,
+                      item.review, HIGH_TIER_COLOR, self.text_font, 4)
         if mode == "极简":
             return
 
         # Use equal widths on both sides. Reserve a compact rank chip only
         # when detailed mode actually has substats to display.
         available = width - right_edge - margin
-        detailed = mode == "详细" and (echo.sub_rows or echo.comparison_left.sub_rows)
+        detailed = mode == "详细" and any(item.sub_rows for item, *_ in panels)
         points = [f"{v:.2f}" for _, result, _, _ in panels for v in result.row_scores]
         for size in range(min(24, max(8, round(layout * .01))), 5, -1):
             face = font.Font(root=canvas, family=FONT, size=-size, weight="bold")

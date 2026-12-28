@@ -389,6 +389,20 @@ def _score_rows(template, cost, main_rows, sub_rows):
     return row_scores, score_substat
 
 
+@dataclass(frozen=True)
+class ScorePreview:
+    current_score: float
+    row_scores: tuple[float, ...]
+
+
+def preview_score(template_name, echo):
+    """Never calculate a forecast for a provisional set of stats."""
+    result = _score_rows(_selected_template(template_name), echo.cost, echo.main_rows, echo.sub_rows)
+    if result is None:
+        return None
+    return ScorePreview(round(sum(result[0]), 2), result[0])
+
+
 def current_points(template_name, echo):
     result = _score_rows(_selected_template(template_name), echo.cost, echo.main_rows, echo.sub_rows)
     return round(sum(result[0]), 2) if result is not None else None
