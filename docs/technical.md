@@ -21,6 +21,16 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 ```powershell
 .\.venv\Scripts\python.exe main.py --image 'E:\截图\声骸.png'
 .\.venv\Scripts\python.exe main.py --image 'E:\截图\声骸.png' --template '嘉贝莉娜-通用'
+.\.venv\Scripts\python.exe main.py --image 'E:\截图\声骸.png' --target 42 --threshold 10 --json
+```
+
+截图模式默认使用 CPU。参数 --json 将分析结果作为单个 JSON 对象写入标准输出，模型日志写入标准错误。概率字段取值 0–1，继续门槛 threshold 使用百分数。current 表示单件或双栏右侧，left 和 difference 在左侧识别成功时提供。comparison_pending 为真时左侧暂未识别。ranking、next_rolls 和 double_crit_target_probability 分别对应角色排行、下一条调谐预测和双暴且达标的概率。输出不含截图和账号信息。
+
+可选的真实模型检查使用合成的 1080p 双栏面板，无需启动游戏。以下两条命令分别检查 CPU 和 DirectML，后者要求本机支持 GPU 推理。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest tests.SmokeOcr.SmokeOcr.test_openvino
+.\.venv\Scripts\python.exe -m unittest tests.SmokeOcr.SmokeOcr.test_directml
 ```
 
 ## 扫描恢复与唤取缓存
