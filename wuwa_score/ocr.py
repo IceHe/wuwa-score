@@ -94,6 +94,15 @@ def comparison_icons_visible(image):
         bright = (rgb.min(axis=2) > 150) & (np.ptp(rgb, axis=2) < 35)
         if bright.mean() < .065:
             return False
+    # On a single panel the animated model occupies the comparison area.
+    # Stone and metal can light up both icon boxes, but the actual UI has
+    # dark separators above, between and below the two rows. Stay clear of
+    # the value column, where old score badges may still be visible.
+    for y in (.2145, .2475, .281):
+        strip = image.crop((round(width - .41 * layout_width), round((y - .003) * height),
+                            round(width - .36 * layout_width), round((y + .003) * height)))
+        if (np.asarray(strip.convert("L")) > 115).mean() > .10:
+            return False
     return True
 
 
@@ -135,10 +144,8 @@ def echo_panel_signature(image, echo, *, secondary=False):
         # Retry the left column when the obscured text becomes visible.
         stats += (_text_signature(image, (width - .418 * layout_width, height * .13,
                                           width - .23 * layout_width, height * .46)),)
-    elif not tuning and not secondary:
-        # A comparison can open without changing the selected Echo.
-        stats += (_text_signature(image, (width - .41 * layout_width, height * .21,
-                                          width - .32 * layout_width, height * .28)),)
+    # In single-panel mode the scanner checks comparison_icons_visible
+    # separately. Never include the animated model in the stat signature.
     return PanelSignature(stats, title, None if tuning or secondary else _selected_card(image), left_count)
 
 

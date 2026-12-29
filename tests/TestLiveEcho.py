@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageEnhance
 
 from wuwa_score.scanner import ANALYZING_ECHO, GpuStatus, PARTIAL_ECHO, scan_live
 from wuwa_score.capture import GameWindow
-from wuwa_score.ocr import echo_panel_changed, echo_panel_signature
+from wuwa_score.ocr import comparison_icons_visible, echo_panel_changed, echo_panel_signature
 from wuwa_score.recognition import Echo, StatAnchor, StatRow
 
 
@@ -63,6 +63,30 @@ class TestLiveEcho(unittest.TestCase):
         ImageDraw.Draw(decorated).rectangle((1180, 196, 1274, 216), fill="#7ce5d4")
         self.assertFalse(echo_panel_changed(before, echo_panel_signature(decorated, echo)))
         self.assertTrue(echo_panel_changed(before, echo_panel_signature(second, echo)))
+
+    def test_moving_model_does_not_open_comparison_or_discard_right_panel(self):
+        first, echo = sample(10, card=170)
+        frames = []
+        for offset in (0, 1, 3, 6, 1, 0, -5, -3):
+            frame = first.copy()
+            draw = ImageDraw.Draw(frame)
+            # Pale stone passes through both comparison icon boxes and the
+            # space between them, with a moving bright edge on its right.
+            draw.rectangle((940 + offset, 186, 1000 + offset, 265), fill="#cac6bd")
+            draw.rectangle((995 + offset, 186, 1000 + offset, 265), fill="white")
+            self.assertFalse(comparison_icons_visible(frame))
+            self.assertFalse(echo_panel_changed(echo_panel_signature(first, echo),
+                                                echo_panel_signature(frame, echo)))
+            frames.append(frame)
+        updates = queue.SimpleQueue()
+        reader = Mock(equipped_names=())
+        reader.read.return_value = echo
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(updates, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(0), GAME))
+        events = [updates.get() for _ in range(updates.qsize())]
+        reader.read.assert_called_once()
+        self.assertEqual(events[-1].echo, echo)
+        self.assertFalse(any(event.analyzing for event in events))
 
     def test_bright_motion_between_columns_does_not_invalidate_the_panel(self):
         first, echo = sample(10, card=170)
