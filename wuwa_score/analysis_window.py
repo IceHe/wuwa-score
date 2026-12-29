@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .overlay import difference, score_grade
-from .scoring import (current_points, double_crit_target_probability, format_probability,
+from .scoring import (current_points, double_crit_target_probability, format_probability, format_target_probability,
                       next_rolls, rank_templates)
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 
@@ -191,7 +191,7 @@ class AnalysisWindow:
                       f"达标率指下一条出现该类型后，开满达到 {app.target:g} 分的概率，已按档位加权。")
         for r in rolls:
             self.table.insert("", "end", values=(r.name, f"{r.minimum:.2f} – {r.maximum:.2f}",
-                              f"+{r.mean:.2f}", format_probability(r.target_probability)),
+                              f"+{r.mean:.2f}", format_target_probability(r.target_probability)),
                               tags=("muted",) if not r.maximum else ())
 
     def compare(self):

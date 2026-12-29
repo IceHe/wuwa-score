@@ -24,7 +24,7 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 .\.venv\Scripts\python.exe main.py --image 'E:\截图\声骸.png' --target 42 --threshold 10 --json
 ```
 
-截图模式默认使用 CPU。参数 --json 将分析结果作为单个 JSON 对象写入标准输出，模型日志写入标准错误。概率字段取值 0–1，继续门槛 threshold 使用百分数。current 表示单件或双栏右侧，left 和 difference 在左侧识别成功时提供。comparison_pending 为真时左侧暂未识别。ranking、next_rolls 和 double_crit_target_probability 分别对应角色排行、下一条调谐预测和双暴且达标的概率。输出不含截图和账号信息。
+截图模式默认使用 CPU。参数 --json 将分析结果作为单个 JSON 对象写入标准输出，模型日志写入标准错误。概率字段取值 0–1，继续门槛 threshold 使用百分数，默认自动计算，传 --threshold 可指定固定值。threshold_mode 为 auto 或 fixed，顶层 threshold 对应当前件，每侧的 score.threshold_percent 为该侧门槛。current 表示单件或双栏右侧，left 和 difference 在左侧识别成功时提供。comparison_pending 为真时左侧暂未识别。ranking、next_rolls 和 double_crit_target_probability 分别对应角色排行、下一条调谐预测和双暴且达标的概率。输出不含截图和账号信息。
 
 可选的真实模型检查使用合成的 1080p 双栏面板，无需启动游戏。以下两条命令分别检查 CPU 和 DirectML，后者要求本机支持 GPU 推理。
 
@@ -97,3 +97,17 @@ gh workflow run release.yml --ref main
 打包前，工作流会校验内置权重和条件是否与上游一致。如果有差异，先运行模板更新脚本，提交并推送生成的快照，再重新启动发布。
 
 工作流为所选提交创建标签（如 `v2026.11.26`），并在 Release 的「Assets」下附上 `wuwa-score-v2026.11.26-windows-x64.zip`。推送代码或标签均不会触发发布。目标电脑解压后仍需运行 `install.cmd` 联网安装依赖。
+
+## 调谐策略测算
+
+运行 `.\.venv\Scripts\python.exe -m scripts.benchmark_tuning --target 40` 可复算。脚本按副词条类型等概率、不重复、各档加权的项目模型，从第五条向前求每个词条集合及分差的达标概率，再向前推进每个决策后留下的路径，累计达标概率和调谐次数。保留率为执行策略后的达标概率除以无条件调满的达标概率。次数按每件初始声骸统计，达标或已不可能达标就停。
+
+通用模板追 40 分的计算结果如下。自动门槛按同类白板达标率乘以剩余次数占比，再乘以 0.2。
+
+| 主词条 | 白板达标率 | 自动策略保留率 | 平均次数（门槛 0） | 平均次数（自动） |
+|---|---:|---:|---:|---:|
+| 1 COST 攻击% | 0.207182% | 95.802% | 3.5656 | 2.8297 |
+| 3 COST 热熔伤害加成 | 0.281509% | 95.644% | 3.6298 | 2.9081 |
+| 4 COST 暴击 | 0.380078% | 95.357% | 3.7816 | 2.9711 |
+
+系数 0.1 保留超过 99.6% 的成功路径，平均需调谐 3.43–3.60 次。系数 0.5 在 1 COST 上只保留 70.67%。因此默认选 0.2，兼顾三个例子的成功路径保留率与调谐次数。此参数是偏向追分的经验取舍，不保证其他模板也保留 95%。次数没有换算为分阶段的经验、贝币、回收收益或获取替代声骸的成本。

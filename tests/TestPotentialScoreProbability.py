@@ -13,6 +13,30 @@ class TestPotentialScoreProbability(unittest.TestCase):
         with patch("wuwa_score.scoring._selected_template", return_value=template):
             return calculate_echo_score("测试模板", 1, (), rows, **goals)
 
+    def test_adaptive_cutoff_uses_same_main_stats_and_remaining_rolls(self):
+        main = (StatRow("攻击%", 18, ""), StatRow("生命", 2280, ""))
+        defense = StatRow("防御", 50, "")
+        hp = StatRow("生命", 360, "")
+        crit = StatRow("暴击", 6.9, "")
+
+        def evaluate(*rows, **kwargs):
+            return calculate_echo_score("通用", 1, main, rows, **kwargs)
+
+        fresh = evaluate()
+        self.assertAlmostEqual(fresh.target_probability, .002071819744, places=10)
+        self.assertIn("建议继续", fresh.advice)
+        self.assertIn("建议继续", evaluate(defense).advice)
+        promising = evaluate(defense, crit)
+        weak = evaluate(defense, hp)
+        self.assertAlmostEqual(promising.threshold_percent, fresh.target_probability * 100 * .2 * 3 / 5)
+        self.assertEqual(promising.threshold_percent, weak.threshold_percent)
+        self.assertIn("建议继续", promising.advice)
+        self.assertIn("建议停止", weak.advice)
+        self.assertIn("建议继续", evaluate(defense, hp, threshold=0).advice)
+        self.assertIn("建议停止", evaluate(defense, crit, threshold=20).advice)
+        self.assertLess(evaluate(target=45).threshold_percent, fresh.threshold_percent)
+        self.assertIn("建议继续", evaluate(target=45).advice)
+
     def test_target_uses_all_qualifying_tiers_and_threshold(self):
         existing = ("攻击%", "共鸣效率", "生命%", "防御%")
         result = self.score({"暴击": 1}, *existing, target=9.9, threshold=1)

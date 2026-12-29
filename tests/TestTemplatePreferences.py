@@ -27,6 +27,23 @@ class TestTemplatePreferences(unittest.TestCase):
         self.path = Path(directory) / "cache" / "score-preferences.json"
         self.enterContext(patch.object(app, "TEMPLATE_PREFERENCES", self.path))
 
+    def test_legacy_default_migrates_but_explicit_fixed_threshold_survives(self):
+        self.path.parent.mkdir()
+        self.path.write_text('{"threshold": 20, "target": 42}', encoding="utf-8")
+        with score_window() as window:
+            self.assertEqual((window.threshold_input.get(), window.target), ("自动", 42))
+            window.threshold_input.set("20")
+            window.apply_goals()
+        with score_window() as window:
+            self.assertEqual(window.threshold, 20)
+            window.threshold_input.set("自动")
+            window.apply_goals()
+        with score_window() as window:
+            self.assertIsNone(window.threshold)
+        self.path.write_text('{"threshold": 0}', encoding="utf-8")
+        with score_window() as window:
+            self.assertEqual(window.threshold, 0)
+
     def test_restore_switches_before_scanner_starts(self):
         with score_window() as window:
             window.topmost.set(True)

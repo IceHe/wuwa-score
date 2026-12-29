@@ -23,7 +23,7 @@ from .preferences import (DEFAULT_LIMITS, MODES, load_template_preferences, pars
 from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
-    calculate_echo_score, default_template, format_probability, format_template_label,
+    calculate_echo_score, default_template, format_probability, format_target_probability, format_template_label,
     preview_score, reload_templates, substat_tier_label, template_names,
 )
 from .template_selector import TemplateSelector
@@ -147,10 +147,14 @@ class ScoreWindow:
         goals = tk.Frame(scores, bg=PANEL, padx=8, pady=4)
         goals.grid(row=2, column=0, columnspan=2, sticky="ew")
         self.target_input = tk.StringVar(value=f"{self.target:g}")
-        self.threshold_input = tk.StringVar(value=f"{self.threshold:g}")
+        self.threshold_input = tk.StringVar(value="自动" if self.threshold is None else f"{self.threshold:g}")
         for label, variable in (("目标分", self.target_input), ("继续门槛 %", self.threshold_input)):
             tk.Label(goals, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left")
-            entry = ttk.Entry(goals, textvariable=variable, width=6)
+            if variable is self.threshold_input:
+                entry = ttk.Combobox(goals, textvariable=variable, width=6, values=("自动", "0", "0.1", "1", "5"))
+                entry.bind("<<ComboboxSelected>>", self.apply_goals)
+            else:
+                entry = ttk.Entry(goals, textvariable=variable, width=6)
             entry.pack(side="left", padx=4)
             entry.bind("<Return>", self.apply_goals)
         ttk.Button(goals, text="应用", width=5, command=self.apply_goals).pack(side="right")
@@ -300,10 +304,10 @@ class ScoreWindow:
         try:
             self.target, self.threshold = parse_goals(self.target_input.get(), self.threshold_input.get())
         except ValueError:
-            messagebox.showerror("输入无效", "目标分范围为 0–50，继续门槛范围为 0–100%。")
+            messagebox.showerror("输入无效", "目标分范围为 0–50，继续门槛请选「自动」或输入 0–100%。")
             return
         self.target_input.set(f"{self.target:g}")
-        self.threshold_input.set(f"{self.threshold:g}")
+        self.threshold_input.set("自动" if self.threshold is None else f"{self.threshold:g}")
         self.apply_template_preferences()
 
     def toggle_topmost(self):
@@ -603,7 +607,7 @@ class ScoreWindow:
                 variable.set("—")
             self.advice.set("暂估 · " + echo.review)
         else:
-            self.forecast.set(f"≥ {score.target:g} 分  {format_probability(score.target_probability)}"
+            self.forecast.set(f"≥ {score.target:g} 分  {format_target_probability(score.target_probability)}"
                               f"    ·    期望 {score.expected_score:.2f}")
             self.advice.set(score.advice)
             self.potential.set(f"{score.potential_score:.2f}")

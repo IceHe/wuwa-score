@@ -7,7 +7,7 @@ from tkinter import font
 
 from .convene import PULL_COST
 from .preferences import DEFAULT_LIMITS
-from .scoring import format_probability, substat_tier
+from .scoring import format_probability, format_target_probability, substat_tier
 
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -221,7 +221,7 @@ class ScoreOverlay:
             if mode == "标准" and not review:
                 summary.extend([
                     (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
-                    (f"≥ {score.target:g} 分 {format_probability(score.target_probability)}", WHITE),
+                    (f"≥ {score.target:g} 分 {format_target_probability(score.target_probability)}", WHITE),
                     (score.advice, MAIN_COLOR),
                 ])
             self._paint_summary(width, height, summary, line_height, padding)
@@ -270,7 +270,7 @@ class ScoreOverlay:
             (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
             (f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR),
             (f"理论最高分概率 {format_probability(score.potential_score_probability)}", HIGH_TIER_COLOR),
-            (f"≥ {score.target:g} 分 {format_probability(score.target_probability)}"
+            (f"≥ {score.target:g} 分 {format_target_probability(score.target_probability)}"
              f" · 期望 {score.expected_score:.2f}", WHITE),
             (score.advice, MAIN_COLOR),
             (template, WHITE),

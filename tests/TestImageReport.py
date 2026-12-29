@@ -11,6 +11,16 @@ from wuwa_score.scoring import default_template
 
 
 class TestImageReport(unittest.TestCase):
+    def test_report_includes_per_side_cutoffs(self):
+        main_rows = (StatRow("暴击", 22, ""), StatRow("攻击", 150, ""))
+        echo = Echo(4, main_rows, (StatRow("暴击", 7.5, ""),), comparison_left=Echo(4, main_rows, ()))
+        report = main.image_report(echo, detailed=False)
+        self.assertEqual(report["threshold_mode"], "auto")
+        self.assertAlmostEqual(report["threshold"], report["left"]["score"]["threshold_percent"] * .8)
+        self.assertGreater(report["threshold"], 0)
+        fixed = main.image_report(echo, threshold=20, detailed=False)
+        self.assertEqual((fixed["threshold_mode"], fixed["threshold"]), ("fixed", 20))
+
     def test_report_uses_one_template_and_no_equipment_context(self):
         left = Echo(3, (), (), equipped_names=("露西",))
         echo = Echo(3, (), (StatRow("暴击", 7.5, "7.5%"),), equipped_names=("丽贝卡",),

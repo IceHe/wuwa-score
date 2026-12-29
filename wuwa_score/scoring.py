@@ -112,6 +112,7 @@ class EchoScoreResult:
     target_probability: float
     expected_score: float
     advice: str
+    threshold_percent: float = 0.0
 
 
 def _build_template_options(templates):
@@ -307,6 +308,13 @@ def _potential_score_probability(candidates, remaining_slots, score_substat):
     return math.prod(required) * tied_probability / math.comb(len(candidates), remaining_slots)
 
 
+def format_target_probability(probability):
+    # Match the precision of small adaptive cutoffs, including very rare goals.
+    if 0 < probability < .01:
+        return f"{probability * 100:.3g}%"
+    return format_probability(probability)
+
+
 def format_probability(probability):
     if 0 < probability < 0.00001:
         return "< 0.001%"
@@ -343,28 +351,48 @@ def _remaining_distribution(options, slots, required=frozenset()):
     return distribution, float(distribution @ np.arange(len(distribution))) / 100
 
 
-def _forecast(candidates, slots, score_substat, current, target, threshold):
-    if not slots:
-        reached = current >= target
-        return float(reached), current, "已调谐完 · " + ("达标" if reached else "未达标")
+# Retain promising paths even when the target is rare. See scripts/benchmark_tuning.py.
+AUTO_FACTOR = 0.2
 
+
+def _target_odds(names, slots, score_substat, needed):
     options = tuple(
         (name, tuple(round(score_substat(name, tier) * 100) for tier in SUBSTAT_TIERS[name]))
-        for _, name in candidates
+        for name in sorted(names)
     )
     mass, mean_gain = _remaining_distribution(options, slots)
-    needed = round(target * 100) - round(current * 100)
     chance = 1.0 if needed <= 0 else min(1.0, float(mass[needed:].sum()))
+    return chance, mean_gain
+
+
+def _forecast(candidates, slots, score_substat, current, target, threshold, main_score):
+    if not slots:
+        reached = current >= target
+        return float(reached), current, "已调谐完 · " + ("达标" if reached else "未达标"), threshold or 0.0
+
+    needed = round(target * 100) - round(current * 100)
+    chance, mean_gain = _target_odds((name for _, name in candidates), slots, score_substat, needed)
+    automatic = threshold is None
+    if automatic:
+        # Compare success per remaining roll to a fresh echo with the same mains.
+        fresh = chance
+        if slots < 5 and chance and needed > 0:
+            fresh, _ = _target_odds(SUBSTAT_TIERS, 5, score_substat,
+                                    round(target * 100) - round(main_score * 100))
+        threshold = fresh * 100 * AUTO_FACTOR * slots / 5 if needed > 0 else 0.0
     expected = round(current + mean_gain, 2)
     if needed <= 0:
         advice = "已达标 · 建议保留"
     elif not chance:
         advice = "建议停止 · 理论最高不足"
+    elif automatic:
+        action = "建议继续" if chance * 100 >= threshold * (1 - 1e-12) else "建议停止"
+        advice = f"{action} · 自动门槛 {threshold:.3g}%"
     elif chance * 100 >= threshold - 1e-12:
         advice = f"建议继续 · 达标率 ≥ {threshold:g}%"
     else:
         advice = f"建议停止 · 达标率 < {threshold:g}%"
-    return chance, expected, advice
+    return chance, expected, advice, threshold
 
 
 def _score_rows(template, cost, main_rows, sub_rows):
@@ -489,7 +517,7 @@ def next_rolls(template_name, echo, target):
     return sorted(rolls, key=lambda roll: (-roll.mean, roll.name))
 
 
-def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40, threshold=20):
+def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40, threshold=None):
     """Score OCR rows using XW-UID's per-entry truncation and 50-point scale."""
     result = _score_rows(_selected_template(template_name), cost, main_rows, sub_rows)
     if result is None:
@@ -507,9 +535,12 @@ def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40,
         2,
     )
     current = round(sum(row_scores), 2)
-    chance, expected, advice = _forecast(candidates, remaining_slots, score_substat, current, target, threshold)
+    chance, expected, advice, cutoff = _forecast(
+        candidates, remaining_slots, score_substat, current, target, threshold,
+        sum(row_scores[:len(main_rows)]),
+    )
     return EchoScoreResult(
-        target=target, target_probability=chance, expected_score=expected, advice=advice,
+        target=target, threshold_percent=cutoff, target_probability=chance, expected_score=expected, advice=advice,
         cost=cost,
         row_scores=row_scores,
         current_score=current,
