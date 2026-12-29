@@ -8,10 +8,6 @@ from time import perf_counter
 
 from PIL import Image, ImageDraw, ImageFont
 
-from wuwa_score.review import CHECKING, Review, provisional, review_status
-from wuwa_score.timing import timings
-from wuwa_score.ocr import EchoReader, load_gpu_model
-
 
 def synthetic(index):
     """Controlled pairs of layouts with changing numbers. Never count these as field data."""
@@ -79,6 +75,10 @@ def summary(records):
 
 
 def main():
+    from wuwa_score.review import CHECKING, Review, provisional, review_status
+    from wuwa_score.timing import timings
+    from wuwa_score.ocr import EchoReader, load_gpu_model
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--manifest", type=Path, help="Local JSONL with path, current, optional left")

@@ -1,4 +1,4 @@
-"""Exercise the live worker on timed synthetic card switches without game access."""
+"""Closed-loop diagnostic. Use benchmark_dynamic to measure missed switches."""
 import argparse
 import json
 import threading
