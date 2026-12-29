@@ -31,7 +31,7 @@ def overview(selected):
 
 class TestResonator(unittest.TestCase):
     def setUp(self):
-        with patch("wuwa_score.ocr.ONNXPaddleOcr"):
+        with patch("wuwa_score.ocr.DetailOcr"):
             self.reader = EchoReader()
         self.blank = Image.new("RGB", (1366, 768))
         self.header = {"声骸"}

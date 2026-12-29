@@ -219,6 +219,42 @@ class TestLiveEcho(unittest.TestCase):
         self.assertTrue(events[2].clear and events[2].analyzing)
         self.assertEqual(events[3].echo, echo)
 
+    @patch("wuwa_score.scanner.BURST_ENABLED", True)
+    def test_switch_clears_before_blank_frames_and_returns_to_idle(self):
+        first, old = sample(10, card=170)
+        new, changed = sample(14, card=400)
+        hidden = new.copy()
+        ImageDraw.Draw(hidden).rectangle((1250, 170, 1599, 290), fill="#202838")
+        frames = [first] * 3 + [hidden] * 4 + [new] * 48
+        updates = queue.SimpleQueue()
+        stop = Mock(is_set=lambda: not frames)
+        reader = Mock(equipped_names=())
+        reader.read.side_effect = [old, changed]
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(updates, stop, capture=lambda: (frames.pop(0), GAME))
+        events = [updates.get() for _ in range(updates.qsize())]
+        self.assertEqual([call.args[0] for call in reader.read.call_args_list], [first, new])
+        self.assertEqual(events[-3].echo, old)
+        self.assertTrue(events[-2].clear and events[-2].analyzing)
+        self.assertEqual(events[-1].echo, changed)
+        waits = [call.args[0] for call in stop.wait.call_args_list]
+        self.assertIn(.016, waits)
+        self.assertIn(.032, waits)
+        self.assertEqual(waits[-1], .15)
+
+    @patch("wuwa_score.scanner.BURST_ENABLED", True)
+    def test_blank_wait_is_bounded_even_if_the_value_column_never_lights_up(self):
+        first, old = sample(10, card=170)
+        hidden, _ = sample(14, card=400)
+        ImageDraw.Draw(hidden).rectangle((1250, 170, 1599, 290), fill="black")
+        frames = [first] * 3 + [hidden] * 7
+        reader = Mock(equipped_names=())
+        reader.read.side_effect = [old, None]
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(queue.SimpleQueue(), Mock(is_set=lambda: not frames),
+                      capture=lambda: (frames.pop(0), GAME))
+        self.assertEqual(reader.read.call_count, 2)
+
     def test_idle_intervals_reset_on_motion_and_focus_change(self):
         frame, echo = sample(10, card=170)
         other, _ = sample(10, card=400)

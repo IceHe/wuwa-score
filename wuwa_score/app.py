@@ -485,10 +485,11 @@ class ScoreWindow:
                                  and painted.echo.comparison_left.review)) else "confirmed"
             self.root.after_idle(timings.end, "observed_to_ui_" + key, painted.started)
         if events:
-            self.quick_polls = 10
+            # Drain clear/score pairs promptly during consecutive selections.
+            self.quick_polls = 75 if self.game and (self.analyzing or self.echo) else 10
         elif self.quick_polls:
             self.quick_polls -= 1
-        self.root.after(20 if self.quick_polls else 60, self.poll)
+        self.root.after(16 if self.quick_polls else 60, self.poll)
 
     def refresh_overlay(self):
         if not self.overlay_enabled.get() or self.game is None or foreground_game() != self.game:

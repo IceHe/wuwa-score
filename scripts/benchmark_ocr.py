@@ -114,7 +114,7 @@ def main():
             reader.fast_enabled = args.fast
         if args.cold_layout:
             reader.previous.clear()
-            reader.cells.results.clear()
+            reader.cells.clear()
             reader.layouts.clear()
             reader.reset_resonator()
             previous = None

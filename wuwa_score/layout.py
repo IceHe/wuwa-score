@@ -3,6 +3,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, replace
 from hashlib import blake2b
 
+import cv2
 import numpy as np
 from PIL import ImageDraw
 
@@ -12,10 +13,44 @@ from .review import MIN_CONFIDENCE, cell_image, raw_cells, row_candidate, valid_
 
 
 class CellCache:
-    """Only reuse exact, high-confidence cell pixels on the same model."""
+    """Keep bounded recognition results for a single model."""
     def __init__(self, model):
         self.model = model
         self.results = OrderedDict()
+        self.grid = OrderedDict()
+
+    def clear(self):
+        self.results.clear()
+        self.grid.clear()
+
+    def grid_recognizer(self, cells):
+        # Keep the model input untouched. Reuse a strong result only if all
+        # foreground pixels match and the dim background barely moved.
+        keys = []
+        results = []
+        missing = []
+        for index, cell in enumerate(cells):
+            ink = np.where(cell.max(axis=2, keepdims=True) >= 128, cell, 0)
+            key = cell.shape, blake2b(ink.tobytes(), digest_size=16).digest()
+            keys.append(key)
+            cached = self.grid.get(key)
+            if cached is not None and cv2.absdiff(cached[0], cell).max() <= 16:
+                self.grid.move_to_end(key)
+                results.append(cached[1])
+            else:
+                missing.append(index)
+                results.append(None)
+        if missing:
+            fresh = self.text_recognizer([cells[i] for i in missing])
+            if len(fresh) != len(missing):
+                return []
+            for i, result in zip(missing, fresh):
+                results[i] = result
+                if .97 <= result[1] <= 1:
+                    self.grid[keys[i]] = cells[i].copy(), result
+            while len(self.grid) > 64:
+                self.grid.popitem(last=False)
+        return results
 
     def text_recognizer(self, cells):
         keys = [(cell.shape, blake2b(cell.tobytes(), digest_size=16).digest()) for cell in cells]
@@ -124,23 +159,64 @@ def _ink_box(gray, x1, y1, x2, y2):
     return x1 + int(xs.min()), y1 + int(ys.min()), x1 + int(xs.max()) + 1, y1 + int(ys.max()) + 1
 
 
+def equipped_badge(image, model):
+    """Read a standard equipped badge only when the bright action and name agree."""
+    w, h = image.size
+    if h < 650:
+        return None
+    unit = min(w, h * 16 / 9)
+    x = w - round(.197 * unit)
+    top = round(.868 * h)
+    crop = image.crop((x, top, w - round(.064 * unit), round(.898 * h)))
+    gray = np.asarray(crop.convert("L"))
+    bounds = _ink_box(gray, 0, 0, crop.width, crop.height)
+    if not bounds:
+        return None
+    a, b, c, d = bounds
+    if a > .015 * unit or c - a < .038 * unit or c == crop.width or b == 0 or d == crop.height:
+        return None
+    button = image.crop((w - round(.19*unit), round(.907*h), w - round(.157*unit), round(.937*h)))
+    if np.asarray(button.convert("L")).mean() < 150:
+        return None
+    margin = round(.003 * h)
+    name = image.crop((x+a-margin, top+b-margin, x+c+margin, top+d+margin))
+    results = model.text_recognizer([cell_image(name), cell_image(button)])
+    if len(results) != 2 or not all(MIN_CONFIDENCE <= score <= 1 for _, score in results):
+        return None
+    label, action = (clean(text) for text, _ in results)
+    if action != "卸下" or not label.endswith("装配中") or len(label) <= 3:
+        return None
+    return [TextBox(label, (x+a)/w, (top+b)/h, (x+c)/w, (d-b)/h), TextBox(action, .81, .907, .843, .03)]
+
+
 def read_grid(image, model, *, left=False):
     """Attempt the regular two-column stat grid. Reject uncertain boundaries wholesale."""
     w, h = image.size
     unit = min(w, h * 16 / 9)
-    origin = w - round(unit * (.398 if left else .205))
-    end = w - round(unit * (.234 if left else .035))
+    origin = w - round(unit * (.414 if left else .219))
+    end = w - round(unit * (.234 if left else .026))
     if origin < 0 or end <= origin or h < 650:
         return None
     # Limit work on non-Echo screens. Numbers and names must both be present.
     gray = np.asarray(image.crop((origin, 0, end, round(.59 * h))).convert("L"))
-    split = round(unit * .104)
+    # Real details have the title above COST and a shortcut to its right.
+    # Keep the icons before the stat labels out of the recognizer as well.
+    split = round(unit * (.120 if left else .118))
+    label_x = round(unit * (.0175 if left else .020))
+    cost = _ink_box(gray, 0, round(.14*h), round(unit * .09), round(.212*h))
+    title = None
+    if cost and cost[3]-cost[1] > .044*h:
+        cost = _ink_box(gray, 0, round(.173*h), round(unit * .09), round(.212*h))
+        title = _ink_box(gray, 0, round(.127*h), split, round(.17*h))
+        if title and not left:
+            # Allow for a few pixels of horizontal letterboxing.
+            label_x = title[0] + round(.0165 * unit)
     boxes = []
     for i in range(7):
-        y = (.231 + i / 30) * h
+        y = (.231 + i * (.0329 if title else 1 / 30)) * h
         top, bottom = round(y - .016*h), round(y + .016*h)
         number = _ink_box(gray, split, top, gray.shape[1], bottom)
-        name = _ink_box(gray, 0, top, split, bottom)
+        name = _ink_box(gray, label_x, top, split, bottom)
         if not number:
             break
         if (not name or abs(number[2] - gray.shape[1]) > .024 * unit
@@ -159,7 +235,6 @@ def read_grid(image, model, *, left=False):
         return None
     first = after + int(lines[0])
     heading = _ink_box(gray, 0, first, gray.shape[1], first + round(.031*h))
-    cost = _ink_box(gray, 0, round(.14*h), gray.shape[1], round(.212*h))
     if (not heading or not cost or heading[2] >= split or cost[3]-cost[1] > .044*h
             or heading[3]-heading[1] < .012*h):
         return None
@@ -167,7 +242,7 @@ def read_grid(image, model, *, left=False):
     margin = max(2, round(.003*h))
     batch = [cell_image(image.crop((origin+x-margin, y-margin, origin+r+margin, b+margin)))
              for x, y, r, b in boxes]
-    results = model.text_recognizer(batch)
+    results = model.grid_recognizer(batch) if isinstance(model, CellCache) else model.text_recognizer(batch)
     if len(results) != len(boxes):
         return None
     texts = [TextBox(clean(text), (origin+x)/w, y/h, (origin+r)/w, (b-y)/h, float(conf))
@@ -179,6 +254,9 @@ def read_grid(image, model, *, left=False):
     echo = find_echo(texts, tuning=False)
     if echo is None or len(echo.anchors) != (len(boxes)-2)//2:
         return None
+    if title:
+        x, y, right, bottom = title
+        echo = replace(echo, title=TextBox("", (origin+x)/w, y/h, (origin+right)/w, (bottom-y)/h))
     if cost_match[1] != str(echo.cost):
         return None
     if not all(valid_row(echo.cost, i, row) for i, row in enumerate(echo.main_rows)):

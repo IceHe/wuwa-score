@@ -7,9 +7,9 @@ import os
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
-from onnxocr.onnx_paddleocr import ONNXPaddleOcr
 
 from . import layout
+from .predictors import DetailOcr
 from .timing import timings
 from .recognition import TextBox, clean, find_echo, find_equipped_names, missing_stat_lines, stat_region
 from .resonator import ResonatorTracker, selected_portrait
@@ -203,7 +203,7 @@ class EchoReader:
     fast_enabled = False
 
     def __init__(self, model=None):
-        self.model = model if model is not None else ONNXPaddleOcr(use_openvino=True, **OCR_OPTIONS)
+        self.model = model if model is not None else DetailOcr(use_openvino=True, **OCR_OPTIONS)
         self.cells = layout.CellCache(self.model)
         self.previous = {}
         self.layouts = {}
@@ -318,9 +318,11 @@ class EchoReader:
             if echo is None:
                 continue
             if not tuning:
-                badge_top = round(height * 0.76)
-                badge = image.crop((right_edge, badge_top, width, round(height * 0.96)))
-                boxes = self._read_boxes("equipped", badge, height, top=badge_top, scale=1.5)
+                boxes = layout.equipped_badge(image, self.cells) if self.fast_enabled else None
+                if boxes is None:
+                    badge_top = round(height * 0.76)
+                    badge = image.crop((right_edge, badge_top, width, round(height * 0.96)))
+                    boxes = self._read_boxes("equipped", badge, height, top=badge_top, scale=1.5)
                 self.equipped_names = find_equipped_names(boxes)
                 equipped = any(box.text in {"卸下", "卸下声骸"} for box in boxes)
                 context_role = self.resonator.open_slot(equipped)

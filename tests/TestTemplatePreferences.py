@@ -169,6 +169,24 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertTrue(window.analysis.table.get_children())
             self.assertEqual(window.status.get(), "确认")
 
+    def test_switch_clears_old_score_and_polls_quickly_until_idle(self):
+        from wuwa_score.scanner import Update
+        from wuwa_score.capture import GameWindow
+        game = GameWindow(1, (0, 0, 1600, 900))
+        with score_window() as window, patch.object(window, "refresh_overlay"), patch.object(window.root, "after") as after:
+            window.echo = Echo(3, (), (StatRow("暴击", 7.5, "7.5%"),))
+            window.render()
+            self.assertIsNotNone(window.score)
+            window.updates.put(Update("正在分析新声骸", game=game, clear=True, analyzing=True, sequence=1))
+            window.poll()
+            self.assertIsNone(window.echo)
+            self.assertIsNone(window.score)
+            self.assertEqual(window.current.get(), "—")
+            self.assertEqual(after.call_args.args[0], 16)
+            for _ in range(window.quick_polls):
+                window.poll()
+            self.assertEqual(after.call_args.args[0], 60)
+
     def test_grades_and_boundaries(self):
         for points, expected in [(45, "SSS"), (44.99, "SS"), (42, "SS"), (40, "S"),
                                  (35, "A"), (30, "B"), (29.99, "C")]:

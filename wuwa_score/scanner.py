@@ -45,6 +45,15 @@ class GpuStatus:
     active: bool = False
 
 
+def _detail_values_visible(image):
+    """A transition may expose the new selection before drawing the numbers."""
+    width, height = image.size
+    unit = min(width, height * 16 / 9)
+    band = image.crop((width - round(.10 * unit), round(.213 * height),
+                       width - round(.022 * unit), round(.28 * height)))
+    return band.convert("L").getextrema()[1] >= 145
+
+
 def _watch_interval(stable_since):
     idle = 0 if stable_since is None else time.monotonic() - stable_since
     if idle >= 10:
@@ -117,6 +126,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
     review = None
     started = None
     quick_probes = 0
+    blank_probes = 0
 
     def publish(update):
         nonlocal previous
@@ -137,12 +147,13 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
         return frame
 
     def start_switch(game, *, keep_left=False):
-        nonlocal scored, pending, missed, retry_transition, review, started
+        nonlocal scored, pending, missed, retry_transition, review, started, blank_probes
         started = timings.start()
         review = None
         scored = pending = None
         missed = 0
         retry_transition = True
+        blank_probes = 5 if BURST_ENABLED else 0
         publish(Update(ANALYZING_ECHO, clear=True, game=game, analyzing=True, keep_left=keep_left))
 
     if prefer_gpu is not None:
@@ -211,6 +222,12 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                             settling = game, replace(selection, card=card)
                         stop.wait(CARD_SETTLE_INTERVAL)
                         continue
+            if retry_transition and blank_probes and not prefer_tuning:
+                if not _detail_values_visible(image):
+                    blank_probes -= 1
+                    stop.wait(.016)
+                    continue
+                blank_probes = 0
             previous_bar = convene.stable
             pulls = convene.read(image, reader.model)
             if pulls is not None:
@@ -236,7 +253,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                             comparison_icons_visible(image) != (scored.echo.comparison_left is not None
                                                                 or scored.echo.comparison_pending)):
                         start_switch(game)
-                        stop.wait(.04 if quick_probes else WATCH_INTERVAL)
+                        stop.wait(.016 if BURST_ENABLED else WATCH_INTERVAL)
                         continue
                     observed = echo_panel_signature(image, scored.echo)
                     if echo_identity_changed(scored_signature, observed):
@@ -249,7 +266,10 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                         start_switch(game, keep_left=keep_left)
                         if observed.card is not None:
                             settling = game, observed
-                            stop.wait(.04 if quick_probes else CARD_SETTLE_INTERVAL)
+                            # If the selection moved before the numbers did, keep
+                            # the full settling delay to avoid publishing old stats.
+                            changed = echo_panel_changed(scored_signature, observed)
+                            stop.wait(.016 if BURST_ENABLED and changed else CARD_SETTLE_INTERVAL)
                             continue
                     elif pending is None and not missed and not echo_panel_changed(scored_signature, observed):
                         if review is not None:
@@ -272,14 +292,14 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                             if state != CHECKING:
                                 review = None
                             publish(scored)
-                            stop.wait(.02 if review else WATCH_INTERVAL)
+                            stop.wait(.016 if review or quick_probes else WATCH_INTERVAL)
                             continue
                         stable_since = previous_since if previous_since is not None else time.monotonic()
                         started = None
                         publish(scored)
                         if quick_probes:
                             quick_probes -= 1
-                            stop.wait(.06)
+                            stop.wait(.032 if quick_probes >= 8 else .070)
                         else:
                             stop.wait(_watch_interval(stable_since))
                         continue
@@ -335,7 +355,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                 # Keep the equipped character across a brief transition into tuning.
                 reader.equipped_names = equipped_names
                 retry_transition = False
-                stop.wait(WATCH_INTERVAL)
+                stop.wait(.03 if BURST_ENABLED else WATCH_INTERVAL)
                 continue
             if reader.panel_seen is True:
                 left = getattr(reader, "visible_left", None)
@@ -416,9 +436,9 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
         prefer_tuning = echo.anchors[0].left < 0.5
         pending = None
         missed = 0
-        # Two short checks after an actual switch keep consecutive selections
-        # responsive without increasing the idle capture rate.
-        quick_probes = 2 if retry_transition and BURST_ENABLED else 0
+        # Cover short and medium dwell times after an observed switch.
+        # The budget is finite and expires back to normal idle polling.
+        quick_probes = 40 if retry_transition and BURST_ENABLED else 0
         retry_transition = False
         publish(scored)
         stop.wait(.02 if review or quick_probes else WATCH_INTERVAL)
