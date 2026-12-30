@@ -15,12 +15,12 @@ from wuwa_score.capture import GameWindow
 from wuwa_score.scanner import GpuStatus, scan_live
 
 
-def stress(count):
+def stress(count, rotation=0, *, cold=False):
     # Pre-render before starting the clock. Neither capture nor put advances
     # the scene. Each transition covers the panel for its first 80 ms.
     frames, cases = [], []
     start = 0
-    for i in range(-1, count):
+    for i in range(0 if cold else -1, count):
         image, label = synthetic(i % 12)
         draw = ImageDraw.Draw(image)
         x = 160 + i % 4 * 152
@@ -28,7 +28,7 @@ def stress(count):
         hidden = image.copy()
         ImageDraw.Draw(hidden).rectangle((1080, 135, 1919, 580), fill="#181b22")
         frames.append((start, hidden))
-        hold = 3000 if i < 0 else (1200, 600, 300)[i % 3]
+        hold = 3000 if i < 0 else (1200, 600, 300)[(i + rotation) % 3]
         ready = start + 80
         cases.append(dict(start=start, ready=ready, group="warmup" if i < 0 else str(hold), **label))
         phases = []
@@ -73,7 +73,7 @@ def classify(event, label):
     return "preview" if partial else "correct"
 
 
-def summarize(cases, end, events):
+def summarize(cases, end, events, *, details=None):
     # Track both publication and the state retained between messages. A late
     # answer is never credited to a card that has already disappeared.
     rows = []
@@ -110,6 +110,10 @@ def summarize(cases, end, events):
         if current is not None:
             row[current + "_ms"] += finish - last
         rows.append(dict(group=case["group"], first=first, confirmed=confirmed, **row))
+
+    if details is not None:
+        details.extend(dict(index=i, ready=case["ready"], **row)
+                       for i, (case, row) in enumerate(zip(cases, rows)))
 
     def group(items):
         def latency(key):
@@ -179,21 +183,46 @@ def main():
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--count", type=int, default=12)
     parser.add_argument("--gpu", action="store_true")
+    parser.add_argument("--cold", action="store_true", help="No synthetic warmup window")
+    parser.add_argument("--rotation", type=int, choices=range(3), default=0)
+    parser.add_argument("--detect", action="store_true", help="Force detector fallback for changed panels")
+    parser.add_argument("--trace", action="store_true", help="Record per-case and per-read timings")
+    parser.add_argument("--contention", action="store_true", help="Run controlled GPU workload on a single NVIDIA GPU")
     args = parser.parse_args()
     if not 1 <= args.count <= 24:
         parser.error("count must be 1–24 per run")
-    replay = Replay(*(recording(args.manifest) if args.manifest else stress(args.count)))
+    if args.contention and not args.gpu:
+        parser.error("--contention requires --gpu")
+    if args.manifest and (args.rotation or args.cold):
+        parser.error("--rotation and --cold are only for the synthetic timeline")
+    replay = Replay(*(recording(args.manifest) if args.manifest else stress(args.count, args.rotation, cold=args.cold)))
     device = threading.Event()
     if args.gpu:
         device.set()
-    start = perf_counter()
-    scan_live(replay, replay.stop, capture=replay.capture, prefer_gpu=device if args.gpu else None)
+    from contextlib import ExitStack
+    extra = {}
+    with ExitStack() as stack:
+        if args.detect:
+            from unittest.mock import patch
+            from wuwa_score import layout
+            stack.enter_context(patch.object(layout, "reuse", return_value=None))
+            stack.enter_context(patch.object(layout, "read_grid", return_value=None))
+        if args.trace:
+            from scripts.replay_trace import instrument
+            extra["reads"] = stack.enter_context(instrument(replay))
+        if args.contention:
+            from scripts.gpu_contention import contention
+            extra["load"] = stack.enter_context(contention())
+        start = perf_counter()
+        scan_live(replay, replay.stop, capture=replay.capture, prefer_gpu=device if args.gpu else None)
     if args.gpu != replay.gpu:
         parser.error("device unavailable")
+    details = extra.setdefault("cases", []) if args.trace else None
+    groups = summarize(replay.cases, replay.end, replay.events, details=details)
     print(json.dumps(dict(device="gpu" if replay.gpu else "cpu",
                           startup_ms=round((replay.origin-start)*1000),
                           frames=len(replay.images), sampled=len(replay.seen),
-                          groups=summarize(replay.cases, replay.end, replay.events))))
+                          groups=groups, rotation=args.rotation, cold=args.cold, detect=args.detect, **extra)))
 
 
 if __name__ == "__main__":

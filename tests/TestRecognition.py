@@ -1,7 +1,9 @@
 import unittest
 from unittest.mock import Mock
 
-from PIL import Image
+from PIL import Image, ImageDraw
+
+from wuwa_score.layout import confirm_detected
 
 from wuwa_score.ocr import EchoReader
 from wuwa_score.recognition import TextBox, clean, find_echo, find_equipped_names
@@ -77,6 +79,50 @@ class TestEchoRecognition(unittest.TestCase):
                 self.assertEqual(3, echo.cost)
                 self.assertEqual([11.6, 7.9, 510, 9.2, 7.9], [row.value for row in echo.sub_rows])
                 self.assertIsNone(find_echo(boxes[:1] + boxes[2:], tuning=False))
+
+    def test_compact_panel_rebases_and_recovers_when_crop_is_incomplete(self):
+        reader = EchoReader(Mock())
+        reader.fast_enabled = True
+        panel = Image.new("RGB", (560, 747))
+        reader._read_boxes = Mock(return_value=detail_boxes())
+        echo = reader._read_panel(panel, 1600, 900, origin_x=1040, tuning=False)
+        width = round(1600 * .223)
+        self.assertAlmostEqual(echo.anchors[0].left, (1600 - width + .39 * width) / 1600)
+        self.assertEqual(reader._read_boxes.call_count, 1)
+        reader._read_boxes = Mock(side_effect=[detail_boxes()[:2], [], detail_boxes()])
+        recovered = reader._read_panel(panel, 1600, 900, origin_x=1040, tuning=False)
+        self.assertEqual(recovered.sub_rows, echo.sub_rows)
+        self.assertEqual(reader._read_boxes.call_args.args[0], ("panel", False))
+
+    def test_partial_panel_needs_matching_independent_pairs_and_empty_gap(self):
+        boxes = detail_boxes()[:-2]
+        boxes[1] = box("声骸技能", .38, .44, .51)
+        echo = find_echo(boxes, tuning=False)
+        panel = Image.new("RGB", (560, 747))
+        cells = Mock()
+        cells.text_recognizer.return_value = [(b.text, .99) for b in boxes[2:]]
+        self.assertTrue(confirm_detected(panel, 900, echo, cells))
+        cells.text_recognizer.return_value[-1] = ("8.6%", .99)
+        self.assertFalse(confirm_detected(panel, 900, echo, cells))
+        cells.text_recognizer.return_value[-1] = ("7.9%", .75)
+        self.assertFalse(confirm_detected(panel, 900, echo, cells))
+        cells.text_recognizer.return_value[-1] = ("7.9%", .99)
+        ImageDraw.Draw(panel).rectangle((450, 378, 485, 387), fill="white")
+        self.assertFalse(confirm_detected(panel, 900, echo, cells))
+
+    def test_partial_panel_uses_aligned_rows_to_exclude_main_icons(self):
+        boxes = detail_boxes()[:-2]
+        boxes[1] = box("声骸技能", .38, .44, .51)
+        for index in (2, 4):
+            item = boxes[index]
+            boxes[index] = box(item.text, .35, item.y, item.right)
+        echo = find_echo(boxes, tuning=False)
+        panel = Image.new("RGB", (560, 747))
+        ImageDraw.Draw(panel).rectangle((197, 197, 206, 212), fill="white")
+        cells = Mock()
+        cells.text_recognizer.return_value = [(b.text, .99) for b in boxes[2:]]
+        self.assertTrue(confirm_detected(panel, 900, echo, cells))
+        self.assertEqual(cells.text_recognizer.call_args.args[0][0].max(), 0)
 
     def test_crop_retry_recovers_a_missing_final_row(self):
         reader = EchoReader.__new__(EchoReader)

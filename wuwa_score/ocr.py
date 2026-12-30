@@ -340,10 +340,27 @@ class EchoReader:
         return {box.text for box in self._read_boxes("resonator-header", header, image.height,
                                                      scale=max(1, 720 / image.height))}
 
-    def _read_panel(self, panel, width, height, *, origin_x, tuning, reference=None, side=None):
+    def _read_panel(self, panel, width, height, *, origin_x, tuning, reference=None, side=None, compact_allowed=True):
         # Downsample only the active crop. Keep original pixels for local retries.
-        boxes = self._read_boxes(("panel", side or tuning), panel, height, scale=min(1., 1080 / height))
-        region = stat_region(boxes, tuning=tuning)
+        scale = min(1., 1080 / height)
+        region = None
+        compact = False
+        if compact_allowed and not tuning and height >= 650 and self.fast_enabled:
+            # Leave the animated model and skill description out of detection.
+            # Rebase x into the original panel for anchored row recovery.
+            x = max(0, panel.width - round(.223 * min(width, height * 16 / 9)))
+            y = round(.105 * height)
+            crop = panel.crop((x, y, panel.width, round(.55 * height)))
+            boxes = self._read_boxes(("detail", side), crop, height, top=y, scale=scale)
+            region = stat_region(boxes, tuning=False)
+            if region and region[1] > region[0]:
+                compact = True
+                if x:
+                    boxes = [replace(box, x=(x + box.x * crop.width) / panel.width,
+                                     right=(x + box.right * crop.width) / panel.width) for box in boxes]
+        if not compact:
+            boxes = self._read_boxes(("panel", side or tuning), panel, height, scale=scale)
+            region = stat_region(boxes, tuning=tuning)
         if region is None or region[1] <= region[0]:
             return None
         self.panel_seen = True
@@ -365,7 +382,8 @@ class EchoReader:
                 reread = find_echo(recovered, tuning=tuning, region=region)
                 if reread is not None and (echo is None or len(reread.sub_rows) > len(echo.sub_rows)):
                     echo = reread
-        if echo is None or len(echo.sub_rows) < 5:
+        if echo is None or (len(echo.sub_rows) < 5 and not (
+                compact and reference is None and layout.confirm_detected(panel, height, echo, self.cells))):
             # Re-read the rows at a larger scale when a separate box was lost.
             top, bottom = region
             start = round(height * (top - 0.01))
@@ -383,6 +401,10 @@ class EchoReader:
                 conflicts = tuple((i, b, reread.confidences[i]) for i, (a, b) in enumerate(zip(rows, others))
                                   if (a.stat_name, a.value) != (b.stat_name, b.value))
                 echo = replace(echo, conflicts=conflicts)
+        if echo is None and compact:
+            # Detection can straddle a crop edge on a nonstandard layout.
+            return self._read_panel(panel, width, height, origin_x=origin_x, tuning=tuning,
+                                    reference=reference, side=side, compact_allowed=False)
         if echo is None:
             return None
 
@@ -414,7 +436,11 @@ class EchoReader:
             sample = panel.resize(size, Image.Resampling.LANCZOS if scale < 1 else Image.Resampling.BICUBIC)
         bgr = cv2.cvtColor(np.asarray(sample), cv2.COLOR_RGB2BGR)
         started = timings.start()
-        polygons, texts = self.model(bgr, cls=False)
+        if (self.fast_enabled and isinstance(self.model, DetailOcr)
+                and isinstance(key, tuple) and key[0] in ("detail", "stats")):
+            polygons, texts = self.model.detect_panel(bgr, self.cells)
+        else:
+            polygons, texts = self.model(bgr, cls=False)
         timings.end("full_detection_and_recognition", started)
         boxes = []
         if polygons is not None:

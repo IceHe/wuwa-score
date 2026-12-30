@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from scripts.benchmark_dynamic import Replay, summarize
+from scripts.benchmark_dynamic import Replay, stress, summarize
 from scripts.compare_dynamic import aggregate
 from wuwa_score.recognition import Echo, StatRow
 from wuwa_score.scanner import Update
@@ -21,6 +21,16 @@ def output(value, review=""):
 
 
 class TestDynamicReplay(unittest.TestCase):
+    def test_cold_rotation_moves_the_time_budget_without_changing_labels(self):
+        first = []
+        for rotation in range(3):
+            _, cases, end = stress(3, rotation, cold=True)
+            self.assertEqual(end, 2340)
+            self.assertEqual(cases[0]["ready"], 80)
+            self.assertEqual(cases[0]["group"], ("1200", "600", "300")[rotation])
+            first.append(cases[0]["current"])
+        self.assertEqual(first, [first[0]] * 3)
+
     def test_reject_invalid_recording(self):
         frame = Image.new("RGB", (32, 32))
         for frames, cases in [

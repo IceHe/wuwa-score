@@ -126,7 +126,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
     review = None
     started = None
     quick_probes = 0
-    blank_probes = 0
+    blank_probes = 5 if BURST_ENABLED else 0
 
     def publish(update):
         nonlocal previous
@@ -222,8 +222,11 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                             settling = game, replace(selection, card=card)
                         stop.wait(CARD_SETTLE_INTERVAL)
                         continue
-            if retry_transition and blank_probes and not prefer_tuning:
-                if not _detail_values_visible(image):
+            # At startup there is no prior signature to signal a switch.
+            # A selected card with blank values is often the transition frame:
+            # avoid warming the full detector on the inventory grid.
+            if scored is None and blank_probes and not prefer_tuning:
+                if not _detail_values_visible(image) and (retry_transition or _selected_card(image) is not None):
                     blank_probes -= 1
                     stop.wait(.016)
                     continue

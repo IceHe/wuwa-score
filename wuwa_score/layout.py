@@ -159,6 +159,49 @@ def _ink_box(gray, x1, y1, x2, y2):
     return x1 + int(xs.min()), y1 + int(ys.min()), x1 + int(xs.max()) + 1, y1 + int(ys.max()) + 1
 
 
+def confirm_detected(panel, height, echo, cells):
+    """Verify every detected pair before skipping a second enlarged detector pass."""
+    if (not echo.anchors or echo.stat_end is None or len(echo.confidences) != len(echo.anchors)
+            or min(echo.confidences) < MIN_CONFIDENCE):
+        return False
+    # An icon can be grouped into either main label. Substat text to its
+    # right supplies a conservative boundary when multiple rows align.
+    starts = [round(a.left*panel.width) for a in echo.anchors[2:]]
+    aligned = min(starts) if len(starts) >= 2 and max(starts)-min(starts) <= .006*height else None
+    batch = []
+    for i, anchor in enumerate(echo.anchors):
+        if (abs(anchor.center_y - (.231 + .033*i)) > .007 or anchor.value_left is None
+                or anchor.label_right is None or anchor.value_right is None
+                or anchor.label_right >= anchor.value_left):
+            return False
+        label = anchor.left
+        if i < 2 and aligned and .011*height <= aligned-label*panel.width <= .038*height:
+            label = (aligned - round(.002*height)) / panel.width
+        for left, right in ((label, anchor.label_right), (anchor.value_left, anchor.value_right)):
+            box = (round(panel.width*left), round(height*(anchor.center_y-.014)),
+                   round(panel.width*right), round(height*(anchor.center_y+.014)))
+            if box[2] <= box[0]:
+                return False
+            batch.append(cell_image(panel.crop(box)))
+    # No room for an unseen row and no numeric ink before the heading.
+    last = echo.anchors[-1]
+    gap = echo.stat_end - last.center_y
+    if not .017 < gap < .071:
+        return False
+    bottom = panel.crop((round(panel.width * min(a.value_left for a in echo.anchors)), round(height*(last.center_y+.017)),
+                         panel.width, round(height * echo.stat_end)))
+    if bottom.height < 1 or bottom.convert("L").getextrema()[1] >= 155:
+        return False
+    results = cells.text_recognizer(batch)
+    if len(results) != len(batch) or not all(MIN_CONFIDENCE <= score <= 1 for _, score in results):
+        return False
+    for i, expected in enumerate(echo.main_rows + echo.sub_rows):
+        row = row_candidate(results[2*i][0], results[2*i+1][0])
+        if not row or (row.stat_name, row.value) != (expected.stat_name, expected.value):
+            return False
+    return True
+
+
 def equipped_badge(image, model):
     """Read a standard equipped badge only when the bright action and name agree."""
     w, h = image.size

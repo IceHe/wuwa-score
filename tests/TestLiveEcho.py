@@ -220,6 +220,21 @@ class TestLiveEcho(unittest.TestCase):
         self.assertEqual(events[3].echo, echo)
 
     @patch("wuwa_score.scanner.BURST_ENABLED", True)
+    def test_startup_on_empty_selection_does_not_warm_detector_on_inventory(self):
+        frame, echo = sample(10, card=170)
+        transition = frame.copy()
+        ImageDraw.Draw(transition).rectangle((1250, 165, 1599, 290), fill="black")
+        frames = [transition] * 5 + [frame] * 2
+        reader = Mock(equipped_names=())
+        reader.read.return_value = echo
+        stop = Mock(is_set=lambda: not frames)
+        updates = queue.SimpleQueue()
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(updates, stop, capture=lambda: (frames.pop(0), GAME))
+        reader.read.assert_called_once_with(frame, prefer_tuning=False, reference=None)
+        self.assertEqual([call.args[0] for call in stop.wait.call_args_list][:4], [.016] * 4)
+
+    @patch("wuwa_score.scanner.BURST_ENABLED", True)
     def test_switch_clears_before_blank_frames_and_returns_to_idle(self):
         first, old = sample(10, card=170)
         new, changed = sample(14, card=400)

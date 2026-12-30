@@ -158,6 +158,30 @@ class TestReview(unittest.TestCase):
         self.assertIs(model.text_detector, model.text_detector)
         self.assertEqual(model.detector_type.call_count, 2)
 
+    def test_detected_text_cache_does_not_replace_the_original_recognizer(self):
+        from wuwa_score.predictors import DetailOcr, ONNXPaddleOcr
+        model = DetailOcr.__new__(DetailOcr)
+        model.text_detector = Mock()
+        raw = model.text_recognizer = Mock(return_value=[("150", .99)])
+        cache = layout.CellCache(model)
+        crop = np.ones((24, 70, 3), np.uint8)
+
+        def detect(view, image, cls):
+            self.assertIs(view.text_detector, model.text_detector)
+            return view.text_recognizer([image])
+
+        with patch.object(ONNXPaddleOcr, "__call__", detect):
+            model.detect_panel(crop, cache)
+            model.detect_panel(crop, cache)
+            raw.assert_called_once()
+            model.detect_panel(crop + 1, cache)
+            self.assertEqual(raw.call_count, 2)
+            self.assertIs(model.text_recognizer, raw)
+            large = np.ones((256, 256, 3), np.uint8)
+            model.detect_panel(large, cache)
+            model.detect_panel(large, cache)
+            self.assertEqual(raw.call_count, 4)
+
     def test_grid_cache_ignores_only_bounded_dark_motion_against_original(self):
         model = Mock()
         model.text_recognizer.side_effect = lambda cells: [("8.1%", .99) for _ in cells]

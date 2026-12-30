@@ -39,6 +39,9 @@ class _DirectMLPredictor(PredictBase):
         )
 
         options = ort.SessionOptions()
+        # DirectML serializes graph execution. Avoid an idle CPU worker pool
+        # competing with capture, OpenCV and the UI under load.
+        options.intra_op_num_threads = 1
         options.enable_mem_pattern = False
         options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         options.log_severity_level = 3
