@@ -69,6 +69,40 @@ class TestTemplatePreferences(unittest.TestCase):
                 self.assertIn("建议继续", lines)
                 self.assertFalse(any("期望" in line or "门槛" in line for line in lines))
 
+    def test_restart_blocks_during_update_and_recovers_from_launch_failure(self):
+        with score_window() as window, patch.object(app, "launch_after_exit") as launch, \
+                patch.object(app.messagebox, "showerror") as error:
+            window.update_job = object()
+            window.restart_button.invoke()
+            launch.assert_not_called()
+            window.update_job = None
+            launch.side_effect = OSError("failed")
+            window.restart_button.invoke()
+            error.assert_called_once()
+            self.assertFalse(window.restarting)
+            self.assertTrue(window.restart_button.instate(["!disabled"]))
+            launch.side_effect = None
+            with patch.object(window.root, "destroy") as destroy:
+                window.restart_button.invoke()
+                window.restart_button.invoke()
+                destroy.assert_called_once()
+                self.assertTrue(window.restarting)
+                self.assertEqual(launch.call_count, 2)
+
+    def test_update_can_restart_now_or_later(self):
+        from io import BytesIO
+        from unittest.mock import Mock
+        for now in (True, False):
+            with score_window() as window, patch.object(app.messagebox, "askyesno", return_value=now), \
+                    patch.object(window, "restart") as restart:
+                process = Mock()
+                process.poll.return_value = 0
+                window.restart_button.state(["disabled"])
+                window.update_job = process, BytesIO(b"PROGRAM_UPDATED"), "program", "更新程序"
+                window.poll_update()
+                self.assertTrue(window.restart_button.instate(["!disabled"]))
+                self.assertEqual(restart.called, now)
+
     def test_restore_switches_before_scanner_starts(self):
         with score_window() as window:
             window.topmost.set(True)

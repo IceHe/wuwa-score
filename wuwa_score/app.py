@@ -1,6 +1,7 @@
 """Live scoring window."""
 
 import logging
+import os
 from pathlib import Path
 import queue
 import subprocess
@@ -35,6 +36,20 @@ PROJECT_URL = "https://github.com/IceHe/wuwa-score"
 AUTHOR_URL = "https://space.bilibili.com/13378662"
 
 
+def launch_after_exit():
+    # Let the old process release OCR DLLs before start.cmd updates dependencies.
+    launcher = ROOT / "start.cmd"
+    if not launcher.is_file():
+        raise FileNotFoundError(f"找不到启动脚本 {launcher}")
+    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    command = (f"Wait-Process -Id {os.getpid()} -ErrorAction SilentlyContinue; "
+               r"& .\start.cmd; if ($LASTEXITCODE -ne 0) { "
+               "Add-Type -AssemblyName System.Windows.Forms; "
+               "[Windows.Forms.MessageBox]::Show('重新启动失败，请运行 start.cmd 查看错误。', 'wuwa-score') }")
+    return subprocess.Popen([str(powershell), "-NoProfile", "-NonInteractive", "-Command", command],
+                            cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 class ScoreWindow:
     def __init__(self, root, template, updates):
         self.root = root
@@ -62,6 +77,7 @@ class ScoreWindow:
         self.applied_template_label = self.active_template
         self.update_job = None
         self.program_updated = False
+        self.restarting = False
         self.analyzing = False
         self.prefer_gpu = threading.Event()
 
@@ -202,9 +218,12 @@ class ScoreWindow:
                              textvariable=self.overlay_mode)
         modes.pack(side="left", padx=6)
         modes.bind("<<ComboboxSelected>>", lambda _: self.apply_template_preferences())
-        ttk.Button(layout, text="设置", style="Score.TButton", width=6,
-                   command=self.open_settings).pack(side="right")
-        ttk.Button(layout, text="声骸分析", style="Score.TButton", width=9,
+        self.restart_button = ttk.Button(layout, text="重启", style="Score.TButton", width=5,
+                                         command=self.restart)
+        self.restart_button.pack(side="right")
+        ttk.Button(layout, text="设置", style="Score.TButton", width=5,
+                   command=self.open_settings).pack(side="right", padx=(0, 6))
+        ttk.Button(layout, text="声骸分析", style="Score.TButton", width=8,
                    command=self.open_analysis).pack(side="right", padx=6)
         self.version = tk.StringVar(value=build_label(ROOT))
         self.gpu_status = tk.StringVar(value="正在检测 GPU…")
@@ -415,6 +434,19 @@ class ScoreWindow:
             self.gpu_button.state(["disabled"])
             self.gpu_status.set("GPU 不可用 · 使用 CPU")
 
+    def restart(self):
+        if self.update_job is not None or self.restart_button.instate(["disabled"]):
+            return
+        self.restart_button.state(["disabled"])
+        try:
+            launch_after_exit()
+        except OSError as error:
+            self.restart_button.state(["!disabled"])
+            messagebox.showerror("重启失败", str(error), parent=self.root)
+            return
+        self.restarting = True
+        self.root.destroy()
+
     def start_update(self, target):
         if self.update_job is not None or self.program_updated:
             return
@@ -449,6 +481,7 @@ class ScoreWindow:
             return
 
         self.update_job = process, output, target, title
+        self.restart_button.state(["disabled"])
         self.program_button.state(["disabled"])
         self.update_button.state(["disabled"])
         self.update_status.set("正在安装 Git 并更新…" if install_git else "正在检查更新…")
@@ -462,14 +495,16 @@ class ScoreWindow:
             return
 
         self.update_job = None
+        self.restart_button.state(["!disabled"])
         with output:
             output.seek(0)
             details = output.read().decode("utf-8", errors="replace").strip()
         self.program_updated = code == 0 and target == "program" and details.endswith("PROGRAM_UPDATED")
         if self.program_updated:
             self.update_status.set("已更新 · 请重启")
-            messagebox.showinfo(title, "程序已更新。关闭窗口后，双击 start.cmd 重新启动即可生效。",
-                                parent=self.root)
+            if messagebox.askyesno(title, "程序已更新，是否立即重启？\n也可以稍后点击主窗口的「重启」。",
+                                   parent=self.settings if self.settings.winfo_viewable() else self.root):
+                self.restart()
             return
         self.program_button.state(["!disabled"])
         self.update_button.state(["!disabled"])
@@ -543,6 +578,8 @@ class ScoreWindow:
                     self.remember_echo(self.echo)
                 self.render()
         self.poll_update()
+        if self.restarting:
+            return
         # Expensive conditional distributions can wait until the first score is visible.
         if self.roll_due is not None and monotonic() >= self.roll_due and not self.analyzing:
             self.roll_due = None
