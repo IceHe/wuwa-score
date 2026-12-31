@@ -285,17 +285,16 @@ class ScoreOverlay:
                 summary.append((final_summary(score), advice_color(score)))
             else:
                 summary.append((f"理论最高 {score.potential_score:.2f}  "
-                                f"达成概率 {format_probability(score.potential_score_probability)}", MAIN_COLOR))
+                                f"概率 {format_probability(score.potential_score_probability)}", MAIN_COLOR))
                 if mode == "详细":
                     summary.append((f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR))
-                summary.append((f"≥ {score.target:g} 分 {format_target_probability(score.target_probability)}", WHITE))
+                summary.append((f"≥ {score.target:g} 分 · 达标率 {format_target_probability(score.target_probability)}", WHITE))
                 summary.append((score.advice, advice_color(score)))
                 if roll_hint:
-                    gain, separator, odds = roll_hint.partition(" · 达标率 ")
-                    if beside_list and separator and self.text_font.measure(roll_hint) > width * .17 - padding * 2:
-                        summary.extend([(gain, TIER_COLOR), (f"届时达标率 {odds}", TIER_COLOR)])
-                    else:
-                        summary.append((roll_hint, TIER_COLOR))
+                    # Keep conditional odds in the main window. Only one target
+                    # probability should compete for attention in the overlay.
+                    gain = roll_hint.partition(" · 达标率 ")[0].replace("下条若出", "下条最好", 1)
+                    summary.append((gain, TIER_COLOR))
         if mode != "详细":
             if not done and {"暴击", "暴击伤害"} <= {row.stat_name for row in echo.sub_rows}:
                 current += " · 双暴"
@@ -341,7 +340,8 @@ class ScoreOverlay:
             self._paint_summary(width, height, [(f"暂估 · {review}", HIGH_TIER_COLOR), *pinned],
                                 padding, beside_list)
             return
-        summary.append((template, WHITE))
+        name = template.removesuffix("（用户指定）").removesuffix("（自动匹配）").removesuffix("（沿用上次）")
+        summary.append((f"{name}评分", WHITE))
         self._paint_summary(width, height, summary, padding, beside_list)
 
     def _paint_comparison(self, width, height, echo, score, left_score, template, mode, limits):
@@ -417,7 +417,6 @@ class ScoreOverlay:
                     badge(rank_x, y, str(rank), BACKGROUND, rank_face, 2, color)
 
     def _paint_summary(self, width, height, summary, padding, beside_list):
-        face = self.text_font
         center = width // 2
         inset = padding * 2
         if beside_list:
@@ -426,16 +425,22 @@ class ScoreOverlay:
             center = round(width * .44)
             inset = padding
             available = 2 * (round(width * .525) - center) - 2 * inset
-            if any(face.measure(text) > available for text, _ in summary):
-                face = self.text_font.copy()
-                size = abs(face.cget("size"))
-                while size > 5 and any(face.measure(t) > available for t, _ in summary):
-                    size -= 1
-                    face.configure(size=-size)
-        self.summary_font = face
-        # Only shrink lines that would hit the list. Keep normal row spacing.
-        lines = [(text, color, face if beside_list and self.text_font.measure(text) > available
-                  else self.text_font) for text, color in summary]
+        # Fit each line independently. A long template or tied prediction
+        # must not force the score and probability into the smallest font.
+        size = abs(self.text_font.cget("size"))
+        self.summary_fonts = {size: self.text_font}
+        lines = []
+        for text, color in summary:
+            face = self.text_font
+            line_size = size
+            while beside_list and line_size > 5 and face.measure(text) > available:
+                line_size -= 1
+                if line_size not in self.summary_fonts:
+                    smaller = self.text_font.copy()
+                    smaller.configure(size=-line_size)
+                    self.summary_fonts[line_size] = smaller
+                face = self.summary_fonts[line_size]
+            lines.append((text, color, face))
         line_height = self.text_font.metrics("linespace")
         summary_width = max(line_font.measure(text) for text, _, line_font in lines) + 2 * inset
         top = round(height * 0.095)

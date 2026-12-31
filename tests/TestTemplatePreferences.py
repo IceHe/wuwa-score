@@ -294,6 +294,24 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertEqual(window.grade.cget("text"), "")
 
+    def test_overlay_uses_full_size_probability_and_only_current_target_odds(self):
+        echo = Echo(3, (), (), anchors=(StatAnchor(.13, .25),))
+        score = replace(calculate_echo_score(default_template(), 3, (), (), target=35),
+                        potential_score=45.47, potential_score_probability=.000001, target_probability=.0102)
+        with score_window() as window:
+            overlay = window.overlay
+            for suffix in ("（用户指定）", "（自动匹配）", "（沿用上次）"):
+                overlay._paint(1600, 900, echo, score, "安娜-通用" + suffix,
+                               roll_hint="下条若出暴击 · 平均 +9.68 分 · 达标率 3.07%")
+                canvas = overlay.canvas
+                lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")
+                         for i in canvas.find_all() if canvas.type(i) == "text"}
+                self.assertEqual(lines["理论最高 45.47  概率 < 0.001%"], str(overlay.text_font))
+                self.assertIn("≥ 35 分 · 达标率 1.02%", lines)
+                self.assertIn("下条最好暴击 · 平均 +9.68 分", lines)
+                self.assertNotIn("3.07%", "".join(lines))
+                self.assertIn("安娜-通用评分", lines)
+
     def test_enhancement_summary_stays_between_stats_and_inventory(self):
         echo = Echo(3, (StatRow("导电伤害加成", 6, ""), StatRow("攻击", 20, "")), (),
                     anchors=(StatAnchor(.13, .25), StatAnchor(.13, .29)))
@@ -324,7 +342,7 @@ class TestTemplatePreferences(unittest.TestCase):
                             self.assertGreaterEqual(left, x1)
                             self.assertLessEqual(right, x2)
                         if mode in ("标准", "详细"):
-                            self.assertIn("理论最高 49.97  达成概率 < 0.001%",
+                            self.assertIn("理论最高 49.97  概率 < 0.001%",
                                           [canvas.itemcget(i, "text") for i in texts])
 
     def test_overlay_fades_only_on_confirmed_stable_scores(self):
@@ -394,8 +412,9 @@ class TestTemplatePreferences(unittest.TestCase):
             for mode in app.MODES:
                 window.overlay._paint(1600, 900, echo, window.score, "模板", mode=mode, roll_hint=hint)
                 canvas = window.overlay.canvas
-                self.assertIn(hint, [canvas.itemcget(i, "text") for i in canvas.find_all()
-                                     if canvas.type(i) == "text"])
+                lines = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+                self.assertTrue(any(line.startswith("下条最好") and "平均 +" in line for line in lines))
+                self.assertEqual(sum("达标率" in line for line in lines), 1)
             window.echo = replace(echo, review="复核中")
             window.render()
             self.assertEqual(window.roll_hint.get(), "")
@@ -442,7 +461,7 @@ class TestTemplatePreferences(unittest.TestCase):
             lines = [i for i in overlay.canvas.find_all() if overlay.canvas.type(i) == "text"]
             merged = [i for i in lines if "理论最高" in overlay.canvas.itemcget(i, "text")]
             self.assertEqual(len(merged), 1)
-            self.assertEqual(overlay.canvas.itemcget(merged[0], "text"), "理论最高 6.88  达成概率 100.00%")
+            self.assertEqual(overlay.canvas.itemcget(merged[0], "text"), "理论最高 6.88  概率 100.00%")
             self.assertEqual(overlay.canvas.coords(merged[0])[0], 800)
 
     def test_goal_changes_recalculate_and_survive_restart(self):
