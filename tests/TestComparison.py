@@ -25,7 +25,7 @@ class TestComparison(unittest.TestCase):
         face.return_value.measure.return_value = 60
         overlay = ScoreOverlay.__new__(ScoreOverlay)
         overlay.canvas = Mock()
-        overlay._paint(1600, 900, Mock(sub_rows=()), Mock(current_score=33.22),
+        overlay._paint(1600, 900, Mock(sub_rows=(), anchors=()), Mock(current_score=33.22),
                        "模板", mode="极简", pinned_score=Mock(current_score=35))
         labels = [call.kwargs["text"] for call in overlay.canvas.create_text.call_args_list]
         self.assertIn("较固定 -1.78 分", labels)

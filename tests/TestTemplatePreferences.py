@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from queue import SimpleQueue
 from tempfile import TemporaryDirectory
@@ -219,7 +220,7 @@ class TestTemplatePreferences(unittest.TestCase):
             grade, color = app.score_grade(window.score.current_score)
             self.assertEqual(window.grade.cget("text"), grade)
             self.assertEqual(window.current_label.cget("fg"), color)
-            for mode, count in (("详细", 11), ("标准", 4), ("极简", 1)):
+            for mode, count in (("详细", 10), ("标准", 4), ("极简", 1)):
                 window.overlay._paint(1600, 900, window.echo, window.score, "模板", mode=mode)
                 canvas = window.overlay.canvas
                 labels = [(canvas.itemcget(i, "text"), canvas.itemcget(i, "fill"))
@@ -234,6 +235,51 @@ class TestTemplatePreferences(unittest.TestCase):
             window.echo = None
             window.render()
             self.assertEqual(window.grade.cget("text"), "")
+
+    def test_enhancement_summary_stays_between_stats_and_inventory(self):
+        echo = Echo(3, (StatRow("导电伤害加成", 6, ""), StatRow("攻击", 20, "")), (),
+                    anchors=(StatAnchor(.13, .25), StatAnchor(.13, .29)))
+        result = calculate_echo_score(default_template(), 3, echo.main_rows, (), target=35)
+        score = replace(result, potential_score=49.97, potential_score_probability=.000001)
+        template = "雷主-通用（1309）（沿用上次）"
+        with score_window() as window:
+            overlay = window.overlay
+            canvas = overlay.canvas
+            for w, h in ((640, 360), (1280, 720), (1600, 900), (1920, 1080), (3440, 1440), (3840, 2160)):
+                for mode in ("分析", "暂估", "极简", "标准", "详细"):
+                    with self.subTest(size=(w, h), mode=mode):
+                        if mode == "分析":
+                            overlay._paint(w, h, None, None, None, status="正在分析新声骸…")
+                        elif mode == "暂估":
+                            overlay._paint(w, h, replace(echo, review="复核中"), score, template)
+                        else:
+                            overlay._paint(w, h, echo, score, template, mode=mode)
+                        items = canvas.find_all()
+                        box = [i for i in items if canvas.type(i) == "rectangle"][-1]
+                        x1, _, x2, _ = canvas.coords(box)
+                        self.assertGreaterEqual(x1, round(w * .35))
+                        self.assertLessEqual(x2, round(w * .525))
+                        texts = items[items.index(box)+1:]
+                        for item in texts:
+                            left, _, right, _ = canvas.bbox(item)
+                            self.assertGreaterEqual(left, x1)
+                            self.assertLessEqual(right, x2)
+                        if mode in ("标准", "详细"):
+                            self.assertIn("理论最高 49.97  达成概率 < 0.001%",
+                                          [canvas.itemcget(i, "text") for i in texts])
+
+    def test_completed_echo_keeps_summary_centered_on_details(self):
+        echo = Echo(3, (), (), anchors=(StatAnchor(.8, .3),))
+        score = replace(calculate_echo_score(default_template(), 3, (), ()),
+                        potential_score=6.88, potential_score_probability=1)
+        with score_window() as window:
+            overlay = window.overlay
+            overlay._paint(1600, 900, echo, score, "安娜-通用（沿用上次）")
+            lines = [i for i in overlay.canvas.find_all() if overlay.canvas.type(i) == "text"]
+            merged = [i for i in lines if "理论最高" in overlay.canvas.itemcget(i, "text")]
+            self.assertEqual(len(merged), 1)
+            self.assertEqual(overlay.canvas.itemcget(merged[0], "text"), "理论最高 6.88  达成概率 100.00%")
+            self.assertEqual(overlay.canvas.coords(merged[0])[0], 800)
 
     def test_goal_changes_recalculate_and_survive_restart(self):
         with score_window() as window:

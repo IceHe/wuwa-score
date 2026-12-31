@@ -192,10 +192,12 @@ class ScoreOverlay:
         self.text_font = font.Font(root=self.canvas, family=FONT, size=-size, weight="bold")
         padding = max(4, round(size * 0.33))
         line_height = self.text_font.metrics("linespace")
+        # A transition notice may be drawn before the first stat anchors arrive.
+        beside_list = status is not None or bool(echo.anchors and echo.anchors[0].left < .5)
         if status is not None:
             summary = [(line, MAIN_COLOR if index == 0 else WHITE)
                        for index, line in enumerate(status.splitlines())]
-            self._paint_summary(width, height, summary, line_height, padding)
+            self._paint_summary(width, height, summary, padding, beside_list)
             return
         if left_score is not None and (echo.comparison_left is not None or score is None):
             self._paint_comparison(width, height, echo, score, left_score, template, mode, limits)
@@ -212,19 +214,22 @@ class ScoreOverlay:
             pinned.append((f"较固定 {delta} 分", color))
         if echo.comparison_pending is True:
             self._paint_summary(width, height, [(current, grade_color), ("左侧暂未识别", WHITE)],
-                                line_height, padding)
+                                padding, beside_list)
             return
+        if not review and mode != "极简":
+            potential = (f"理论最高 {score.potential_score:.2f}  "
+                         f"达成概率 {format_probability(score.potential_score_probability)}")
         if mode != "详细":
             if {"暴击", "暴击伤害"} <= {row.stat_name for row in echo.sub_rows}:
                 current += " · 双暴"
             summary = [(current, grade_color), *pinned]
             if mode == "标准" and not review:
                 summary.extend([
-                    (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
+                    (potential, MAIN_COLOR),
                     (f"≥ {score.target:g} 分 {format_target_probability(score.target_probability)}", WHITE),
                     (score.advice, MAIN_COLOR),
                 ])
-            self._paint_summary(width, height, summary, line_height, padding)
+            self._paint_summary(width, height, summary, padding, beside_list)
             return
 
         badge_half = (line_height + 2) // 2
@@ -263,19 +268,18 @@ class ScoreOverlay:
 
         if review:
             self._paint_summary(width, height, [(f"暂估 · {review}", HIGH_TIER_COLOR), *pinned],
-                                line_height, padding)
+                                padding, beside_list)
             return
         summary = (
             *pinned,
-            (f"理论最高 {score.potential_score:.2f}", MAIN_COLOR),
+            (potential, MAIN_COLOR),
             (f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR),
-            (f"理论最高分概率 {format_probability(score.potential_score_probability)}", HIGH_TIER_COLOR),
             (f"≥ {score.target:g} 分 {format_target_probability(score.target_probability)}"
              f" · 期望 {score.expected_score:.2f}", WHITE),
             (score.advice, MAIN_COLOR),
             (template, WHITE),
         )
-        self._paint_summary(width, height, summary, line_height, padding)
+        self._paint_summary(width, height, summary, padding, beside_list)
 
     def _paint_comparison(self, width, height, echo, score, left_score, template, mode, limits):
         layout = min(width, height * 16 / 9)
@@ -349,13 +353,32 @@ class ScoreOverlay:
                     rank_x = edge + direction * (column + rank_width // 2)
                     badge(rank_x, y, str(rank), BACKGROUND, rank_face, 2, color)
 
-    def _paint_summary(self, width, height, summary, line_height, padding):
-        summary_width = max(self.text_font.measure(text) for text, _ in summary) + padding * 4
+    def _paint_summary(self, width, height, summary, padding, beside_list):
+        face = self.text_font
         center = width // 2
+        inset = padding * 2
+        if beside_list:
+            # At 1600x900 the stats end at x=558 and materials begin at x=853.
+            # Keep both edges clear even as the probability or template changes.
+            center = round(width * .44)
+            inset = padding
+            available = 2 * (round(width * .525) - center) - 2 * inset
+            if any(face.measure(text) > available for text, _ in summary):
+                face = self.text_font.copy()
+                size = abs(face.cget("size"))
+                while size > 5 and any(face.measure(t) > available for t, _ in summary):
+                    size -= 1
+                    face.configure(size=-size)
+        self.summary_font = face
+        # Only shrink lines that would hit the list. Keep normal row spacing.
+        lines = [(text, color, face if beside_list and self.text_font.measure(text) > available
+                  else self.text_font) for text, color in summary]
+        line_height = self.text_font.metrics("linespace")
+        summary_width = max(line_font.measure(text) for text, _, line_font in lines) + 2 * inset
         top = round(height * 0.095)
         self.canvas.create_rectangle(center - summary_width // 2, top,
                                      center + summary_width // 2, top + line_height * len(summary) + padding * 2,
                                      fill=BACKGROUND, width=0)
-        for index, (text, color) in enumerate(summary):
-            self.canvas.create_text(center, top + padding + line_height * index, text=text,
-                                    anchor="n", fill=color, font=self.text_font)
+        for index, (text, color, line_font) in enumerate(lines):
+            self.canvas.create_text(center, top + padding + line_height * (index + .5), text=text,
+                                    anchor="center", fill=color, font=line_font)
