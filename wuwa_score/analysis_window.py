@@ -203,14 +203,14 @@ class AnalysisWindow:
             return
         old, new = app.pinned_score, app.score
         self.summary.set(f"固定 {app.pinned.cost} COST  →  当前 {app.echo.cost} COST    ·    当前减固定 {difference(new.current_score, old.current_score)} 分")
-        self.note.set("两件均使用当前模板。主词条按满级计分，表内显示识别值。\n切换模板后两侧同步重算。不同 COST 的分差仅供参考。")
+        self.note.set("两件均使用当前模板。主词条按满级计分，表内显示识别值。\n调谐后均分是开满五条后的平均预测分。不同 COST 的分差仅供参考。")
 
         def add(values):
             delta = float(values[-1])
             tag = "gain" if delta > 0 else "loss" if delta < 0 else "muted"
             self.table.insert("", "end", values=values, tags=(tag,))
 
-        for label, attr in (("当前分", "current_score"), ("期望分", "expected_score"), ("理论最高", "potential_score")):
+        for label, attr in (("当前分", "current_score"), ("调谐后均分", "expected_score"), ("理论最高", "potential_score")):
             before, after = getattr(old, attr), getattr(new, attr)
             add((label, f"{before:.2f}", f"{after:.2f}", difference(after, before)))
         for row in comparison_rows(app.pinned, old, app.echo, new):

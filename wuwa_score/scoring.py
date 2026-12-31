@@ -386,8 +386,7 @@ def _forecast(candidates, slots, score_substat, current, target, threshold, main
     elif not chance:
         advice = "建议停止 · 理论最高不足"
     elif automatic:
-        action = "建议继续" if chance * 100 >= threshold * (1 - 1e-12) else "建议停止"
-        advice = f"{action} · 自动门槛 {threshold:.3g}%"
+        advice = "建议继续" if chance * 100 >= threshold * (1 - 1e-12) else "建议停止"
     elif chance * 100 >= threshold - 1e-12:
         advice = f"建议继续 · 达标率 ≥ {threshold:g}%"
     else:

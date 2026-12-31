@@ -9,6 +9,17 @@ from scripts import update_program
 
 
 class TestProgramUpdate(unittest.TestCase):
+    def test_checkout_fetches_release_tags_even_when_head_is_current(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            (root / "scripts/install.ps1").touch()
+            (root / "requirements.txt").touch()
+            with (patch.object(update_program.subprocess, "check_output", return_value=b"head"),
+                  patch.object(update_program.subprocess, "run") as run):
+                self.assertFalse(update_program.update_checkout(root, "git", {}))
+                self.assertEqual(run.call_args_list[0].args[0][-2:], ["fetch", "--tags"])
+
     def test_release_package_updates_program_and_preserves_local_data(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

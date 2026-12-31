@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-MODES = ("极简", "标准", "详细")
+MODES = ("标准", "详细")
 DEFAULT_LIMITS = (45, 42, 40, 35, 30)
 
 
@@ -56,6 +56,8 @@ def load_template_preferences(path, switches=None):
     except (TypeError, ValueError, OverflowError):
         goals = (40, None)
     mode = preferences.get("overlay_mode")
+    if mode == "极简":
+        mode = "标准"
     try:
         limits = parse_limits(preferences.get("grade_limits", DEFAULT_LIMITS))
     except (ValueError, TypeError, OverflowError):

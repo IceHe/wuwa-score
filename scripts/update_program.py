@@ -156,7 +156,7 @@ def update_checkout(root, git, env):
     original_setup = [path.read_bytes() for path in setup_files]
     subprocess.check_output([*command, "rev-parse", "--verify", "@{upstream}"], env=env)
     try:
-        subprocess.run([*command, "fetch"], env=env, check=True, timeout=60)
+        subprocess.run([*command, "fetch", "--tags"], env=env, check=True, timeout=60)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         branch = subprocess.check_output([*command, "branch", "--show-current"], env=env, text=True).strip()
         remote = subprocess.check_output([*command, "config", "--get", f"branch.{branch}.remote"],
@@ -168,7 +168,7 @@ def update_checkout(root, git, env):
             raise
         ssh_env = dict(env)
         ssh_env.setdefault("GIT_SSH_COMMAND", "ssh -oBatchMode=yes -oConnectTimeout=10")
-        subprocess.run([*command, "-c", f"url.{alternate}.insteadOf={source}", "fetch"],
+        subprocess.run([*command, "-c", f"url.{alternate}.insteadOf={source}", "fetch", "--tags"],
                        env=ssh_env, check=True, timeout=60)
     subprocess.run([*command, "merge", "--ff-only", "@{upstream}"], env=env, check=True, timeout=60)
     after = subprocess.check_output([*command, "rev-parse", "HEAD"], env=env)

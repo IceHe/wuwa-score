@@ -45,6 +45,30 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             self.assertEqual(window.threshold, 0)
 
+    def test_compact_dashboard_and_settings(self):
+        self.path.parent.mkdir()
+        self.path.write_text('{"overlay_mode":"极简"}', encoding="utf-8")
+        with score_window() as window:
+            self.assertEqual(app.MODES, ("标准", "详细"))
+            self.assertEqual(window.overlay_mode.get(), "标准")
+            self.assertEqual(window.settings.state(), "withdrawn")
+            window.open_settings()
+            window.echo = Echo(3, (StatRow("导电伤害加成", 6, ""), StatRow("攻击", 20, "")), (),
+                               anchors=(StatAnchor(.13, .25), StatAnchor(.13, .29)))
+            window.target_input.set("35")
+            window.apply_goals()
+            self.assertEqual(window.settings.state(), "withdrawn")
+            self.assertIn("达标率", window.forecast.get())
+            self.assertNotIn("期望", window.forecast.get())
+            self.assertEqual(window.advice.get(), "建议继续")
+            self.assertGreater(window.score.threshold_percent, 0)
+            for mode in app.MODES:
+                window.overlay._paint(1600, 900, window.echo, window.score, "模板", mode=mode)
+                canvas = window.overlay.canvas
+                lines = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+                self.assertIn("建议继续", lines)
+                self.assertFalse(any("期望" in line or "门槛" in line for line in lines))
+
     def test_restore_switches_before_scanner_starts(self):
         with score_window() as window:
             window.topmost.set(True)

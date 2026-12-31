@@ -274,8 +274,7 @@ class ScoreOverlay:
             *pinned,
             (potential, MAIN_COLOR),
             (f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR),
-            (f"≥ {score.target:g} 分 {format_target_probability(score.target_probability)}"
-             f" · 期望 {score.expected_score:.2f}", WHITE),
+            (f"≥ {score.target:g} 分 {format_target_probability(score.target_probability)}", WHITE),
             (score.advice, MAIN_COLOR),
             (template, WHITE),
         )
