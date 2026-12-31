@@ -164,6 +164,8 @@ class TestLiveEcho(unittest.TestCase):
         for y in (228, 264):
             draw.rectangle((214, y - 7, 248, y + 7), fill="#cccccc")
             draw.rectangle((503, y - 7, 540, y + 7), fill="#cccccc")
+        # When selecting XP, the locked +5 row lights up without changing glyphs.
+        draw.rectangle((214, 291, 239, 305), fill="#777777")
         echo = Echo(3, (StatRow("攻击%", 6, "6%"), StatRow("攻击", 20, "20")), (),
                     anchors=(StatAnchor(.13, .253, .16, .34), StatAnchor(.13, .293, .16, .34)))
         tooltip = base.copy()
@@ -171,6 +173,7 @@ class TestLiveEcho(unittest.TestCase):
         hover = Image.blend(base, tooltip, .25)
         preview = base.copy()
         draw = ImageDraw.Draw(preview)
+        draw.rectangle((214, 291, 239, 305), fill="#dddddd")
         draw.rectangle((237, 170, 274, 185), fill="#f6df83")
         draw.rectangle((380, 215, 548, 276), fill="#ffe59c")
         for size in ((1280, 720), (1600, 900), (1920, 1080)):

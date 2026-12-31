@@ -23,6 +23,7 @@ class TestComparison(unittest.TestCase):
     def test_pinned_difference_on_single_panel(self, face):
         face.return_value.metrics.return_value = 20
         face.return_value.measure.return_value = 60
+        face.return_value.cget.return_value = -17
         overlay = ScoreOverlay.__new__(ScoreOverlay)
         overlay.canvas = Mock()
         overlay._paint(1600, 900, Mock(sub_rows=(), anchors=()), Mock(current_score=33.22),

@@ -259,10 +259,10 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                         stop.wait(.016 if BURST_ENABLED else WATCH_INTERVAL)
                         continue
                     observed = echo_panel_signature(image, scored.echo)
-                    if (prefer_tuning and not review_status(scored.echo) and not pending
-                            and material_preview(scored_signature, observed)):
+                    if prefer_tuning and material_preview(scored_signature, observed):
                         # Keep the original, unobstructed signature. Never let a tooltip
                         # become the reference for a later upgrade or page change.
+                        pending = None
                         missed = 0
                         publish(scored)
                         stop.wait(WATCH_INTERVAL)
@@ -292,6 +292,9 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                                 scored = review = None
                                 continue
                             check = echo_panel_signature(latest[0], scored.echo)
+                            if prefer_tuning and material_preview(observed, check):
+                                # The review used the clean frame, not the newly opened tooltip.
+                                check = observed
                             if (echo_identity_changed(observed, check) or echo_panel_changed(observed, check)
                                     or (scored.echo.anchors[0].left > .5 and
                                         comparison_icons_visible(latest[0]) !=
@@ -397,8 +400,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
             continue
         latest_signature = echo_panel_signature(latest[0], echo)
         # A tooltip may open while reading the last unobscured frame.
-        if (signature.tuning is not None and not review_status(provisional(echo))
-                and material_preview(signature, latest_signature)):
+        if signature.tuning is not None and material_preview(signature, latest_signature):
             latest_signature = signature
         if (echo_identity_changed(signature, latest_signature)
                 or (echo.anchors[0].left > .5 and comparison_icons_visible(latest[0]) !=

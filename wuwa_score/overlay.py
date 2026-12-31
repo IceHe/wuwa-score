@@ -44,6 +44,9 @@ HIGH_TIER_COLOR = "#FFD187"
 CONTINUE_COLOR = "#65ED96"
 CAUTION_COLOR = "#FFD187"
 STOP_COLOR = "#FF8282"
+POTENTIAL_COLOR = "#B4C3D4"
+TEMPLATE_COLOR = "#98ACBF"
+GAIN_SECONDS = 1.6
 FONT = "Microsoft YaHei UI"
 
 
@@ -174,6 +177,36 @@ class ScoreOverlay:
         self.fade_key = None
         self.fade_start = None
         self.opacity = 1.0
+        self.tuning_base = None
+        self.gain = ""
+        self.gain_until = 0.0
+
+    def _upgrade_feedback(self, game, echo, score, template):
+        if (not echo or not score or not echo.anchors or echo.anchors[0].left >= .5
+                or not echo.title or not echo.title.text or echo.comparison_left or echo.comparison_pending):
+            self.tuning_base = None
+            self.gain = ""
+            return ""
+        identity = (game, template, echo.title.text, echo.cost, tuple(row.stat_name for row in echo.main_rows))
+        rows = tuple((row.stat_name, row.value) for row in echo.sub_rows)
+        if self.tuning_base and self.tuning_base[0] != identity:
+            self.tuning_base = None
+        if echo.review:
+            self.gain = ""
+            return ""
+        if self.tuning_base != (identity, rows):
+            self.gain = ""
+            if self.tuning_base:
+                old = self.tuning_base[1]
+                if len(rows) > len(old) and rows[:len(old)] == old:
+                    # Count only newly unlocked rows, even for a multi-level upgrade.
+                    points = sum(score.row_scores[len(echo.main_rows) + len(old):])
+                    self.gain = f"本次 +{points:.2f} 分"
+                    self.gain_until = monotonic() + GAIN_SECONDS
+            self.tuning_base = identity, rows
+        if self.gain and monotonic() >= self.gain_until:
+            self.gain = ""
+        return self.gain
 
     def _set_opacity(self, value):
         if self.opacity != value:
@@ -207,7 +240,9 @@ class ScoreOverlay:
 
     def show(self, game, echo=None, score=None, template=None, *, status=None, pulls=None,
              mode="详细", limits=DEFAULT_LIMITS, left_score=None, pinned_score=None, roll_hint=""):
-        state = (game, echo, score, template, status, pulls, mode, limits, left_score, pinned_score, roll_hint)
+        gain = self._upgrade_feedback(game, echo, score, template)
+        state = (game, echo, score, template, status, pulls, mode, limits, left_score, pinned_score,
+                 gain or roll_hint)
         if self.drawn == state:
             self._advance_fade()
             return
@@ -225,7 +260,8 @@ class ScoreOverlay:
             paint_pull_table(self.canvas, (width - table_width) // 2, round(height * .095),
                              table_width, pulls, compact=True)
         else:
-            self._paint(width, height, echo, score, template, status, mode, limits, left_score, pinned_score, roll_hint)
+            self._paint(width, height, echo, score, template, status, mode, limits, left_score, pinned_score,
+                        roll_hint, gain)
         if self.drawn is None:
             self.window.deiconify()
         # SetWindowPos accepts absolute positions on displays with negative
@@ -242,13 +278,15 @@ class ScoreOverlay:
             self._track_score(None, None, None)
 
     def hide(self):
+        self.tuning_base = None
+        self.gain = ""
         self._track_score(None, None, None)
         if self.drawn is not None:
             self.window.withdraw()
             self.drawn = None
 
     def _paint(self, width, height, echo, score, template, status=None, mode="详细", limits=DEFAULT_LIMITS, left_score=None,
-               pinned_score=None, roll_hint=""):
+               pinned_score=None, roll_hint="", gain=""):
         self.canvas.delete("all")
         size = max(12, min(24, round(height * 0.019)))
         self.text_font = font.Font(root=self.canvas, family=FONT, size=-size, weight="bold")
@@ -279,26 +317,28 @@ class ScoreOverlay:
                                 padding, beside_list)
             return
         done = not review and len(echo.sub_rows) == 5
-        summary = list(pinned)
+        summary = []
         if not review and mode != "极简":
             if done:
                 summary.append((final_summary(score), advice_color(score)))
             else:
-                summary.append((f"理论最高 {score.potential_score:.2f}  "
-                                f"概率 {format_probability(score.potential_score_probability)}", MAIN_COLOR))
+                summary.append((score.advice, advice_color(score)))
+                summary.append((f"≥ {score.target:g} 分 · 达标率 {format_target_probability(score.target_probability)}", WHITE))
+            if gain:
+                summary.append((gain, HIGH_TIER_COLOR))
+            elif roll_hint and not done:
+                hint = roll_hint.partition(" · 达标率 ")[0].replace("下条若出", "下条最好", 1)
+                summary.append((hint, TIER_COLOR))
+            if not done:
                 if mode == "详细":
                     summary.append((f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR))
-                summary.append((f"≥ {score.target:g} 分 · 达标率 {format_target_probability(score.target_probability)}", WHITE))
-                summary.append((score.advice, advice_color(score)))
-                if roll_hint:
-                    # Keep conditional odds in the main window. Only one target
-                    # probability should compete for attention in the overlay.
-                    gain = roll_hint.partition(" · 达标率 ")[0].replace("下条若出", "下条最好", 1)
-                    summary.append((gain, TIER_COLOR))
+                summary.append((f"理论最高分 {score.potential_score:.2f}  "
+                                f"概率 {format_probability(score.potential_score_probability)}", POTENTIAL_COLOR))
+        summary.extend(pinned)
         if mode != "详细":
             if not done and {"暴击", "暴击伤害"} <= {row.stat_name for row in echo.sub_rows}:
                 current += " · 双暴"
-            summary.insert(0, (current, grade_color))
+            summary.insert(1 if mode == "标准" and not review else 0, (current, grade_color))
             self._paint_summary(width, height, summary, padding, beside_list)
             return
 
@@ -341,7 +381,7 @@ class ScoreOverlay:
                                 padding, beside_list)
             return
         name = template.removesuffix("（用户指定）").removesuffix("（自动匹配）").removesuffix("（沿用上次）")
-        summary.append((f"{name}评分", WHITE))
+        summary.append((f"{name}评分", TEMPLATE_COLOR))
         self._paint_summary(width, height, summary, padding, beside_list)
 
     def _paint_comparison(self, width, height, echo, score, left_score, template, mode, limits):
@@ -432,8 +472,10 @@ class ScoreOverlay:
         lines = []
         for text, color in summary:
             face = self.text_font
+            reduction = 2 if color == TEMPLATE_COLOR else 1 if color == POTENTIAL_COLOR else 0
             line_size = size
-            while beside_list and line_size > 5 and face.measure(text) > available:
+            while line_size > 5 and (line_size > size - reduction or
+                                     (beside_list and face.measure(text) > available)):
                 line_size -= 1
                 if line_size not in self.summary_fonts:
                     smaller = self.text_font.copy()

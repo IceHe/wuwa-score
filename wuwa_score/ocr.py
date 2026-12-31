@@ -134,29 +134,47 @@ def material_preview(before, after):
     old, new = before.tuning, after.tuning
     if old is None or new is None or min(len(before.stats), len(after.stats)) < 4:
         return False
-    if not new.preview:
-        # Hover fades in before a material is selected. Track the old digit
-        # strokes, since the tooltip itself can add bright text over them.
-        for index in (1, 3):
-            baseline = before.stats[index][0]
-            current = after.stats[index][0]
-            if baseline.shape != current.shape:
-                return False
-            strokes = baseline >= 155
-            visible = np.count_nonzero(strokes)
-            dimmed = np.count_nonzero(strokes & (cv2.subtract(baseline, current) >= 25))
-            if visible < 30 or dimmed < visible * .6:
-                return False
-    # Ignore the XP bar, predicted values and background particles. Check
-    # the actual level separately and include locked rows to catch new rolls.
-    for a, b in ((old.name, new.name), (old.level, new.level), (old.labels, new.labels)):
+    # Name and current level sit to the left of the gold preview level.
+    for a, b in ((old.name, new.name), (old.level, new.level)):
         bright = a >= 155
         if np.count_nonzero(bright) < 25:
             return False
         changed = (bright | (b >= 155)) & (cv2.absdiff(a, b) >= 45)
         if np.count_nonzero(changed) >= 20:
             return False
-    return not echo_identity_changed(before, after)
+    if echo_identity_changed(before, after):
+        return False
+
+    # The seven lines are 36 px apart at 900p. Selecting XP brightens
+    # "强化至 +N" before the slot is actually unlocked. Compare the shape
+    # of each label, not the brightness of the whole column.
+    highlighted = False
+    for top in range(0, 7 * 36, 36):
+        a, b = old.labels[top:top + 32], new.labels[top:top + 32]
+        if max(a.max(), b.max()) < 155:
+            if top < 72:
+                return False
+            continue
+        if min(np.ptp(a), np.ptp(b)) < 20 or cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED)[0, 0] < .86:
+            return False
+        if top >= 72 and a.max() < 155 <= b.max():
+            highlighted = True
+    if new.preview or highlighted:
+        return True
+
+    # Hover fades in before a material is selected. Track the old digit
+    # strokes, since the tooltip itself can add bright text over them.
+    for index in (1, 3):
+        baseline = before.stats[index][0]
+        current = after.stats[index][0]
+        if baseline.shape != current.shape:
+            return False
+        strokes = baseline >= 155
+        visible = np.count_nonzero(strokes)
+        dimmed = np.count_nonzero(strokes & (cv2.subtract(baseline, current) >= 25))
+        if visible < 30 or dimmed < visible * .6:
+            return False
+    return True
 
 
 def echo_panel_signature(image, echo, *, secondary=False):

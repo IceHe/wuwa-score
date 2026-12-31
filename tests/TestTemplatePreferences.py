@@ -284,17 +284,20 @@ class TestTemplatePreferences(unittest.TestCase):
                 labels = [(canvas.itemcget(i, "text"), canvas.itemcget(i, "fill"))
                           for i in canvas.find_all() if canvas.type(i) == "text"]
                 self.assertEqual(len(labels), count)
-                self.assertIn("· " + grade, labels[0][0])
-                self.assertEqual(labels[0][1], color)
+                grade_line = labels[1 if mode == "标准" else 0]
+                self.assertIn("· " + grade, grade_line[0])
+                self.assertEqual(grade_line[1], color)
                 if mode != "详细":
-                    self.assertIn("双暴", labels[0][0])
+                    self.assertIn("双暴", grade_line[0])
+                if mode == "标准":
+                    self.assertEqual(labels[0][0], window.score.advice)
                 if mode != "极简":
                     self.assertIn(window.score.advice, [text for text, _ in labels])
             window.echo = None
             window.render()
             self.assertEqual(window.grade.cget("text"), "")
 
-    def test_overlay_uses_full_size_probability_and_only_current_target_odds(self):
+    def test_overlay_prioritizes_advice_and_only_current_target_odds(self):
         echo = Echo(3, (), (), anchors=(StatAnchor(.13, .25),))
         score = replace(calculate_echo_score(default_template(), 3, (), (), target=35),
                         potential_score=45.47, potential_score_probability=.000001, target_probability=.0102)
@@ -306,7 +309,9 @@ class TestTemplatePreferences(unittest.TestCase):
                 canvas = overlay.canvas
                 lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")
                          for i in canvas.find_all() if canvas.type(i) == "text"}
-                self.assertEqual(lines["理论最高 45.47  概率 < 0.001%"], str(overlay.text_font))
+                self.assertNotEqual(lines["理论最高分 45.47  概率 < 0.001%"], str(overlay.text_font))
+                self.assertNotEqual(lines["安娜-通用评分"], str(overlay.text_font))
+                self.assertEqual(list(lines)[1], score.advice)
                 self.assertIn("≥ 35 分 · 达标率 1.02%", lines)
                 self.assertIn("下条最好暴击 · 平均 +9.68 分", lines)
                 self.assertNotIn("3.07%", "".join(lines))
@@ -342,8 +347,43 @@ class TestTemplatePreferences(unittest.TestCase):
                             self.assertGreaterEqual(left, x1)
                             self.assertLessEqual(right, x2)
                         if mode in ("标准", "详细"):
-                            self.assertIn("理论最高 49.97  概率 < 0.001%",
+                            self.assertIn("理论最高分 49.97  概率 < 0.001%",
                                           [canvas.itemcget(i, "text") for i in texts])
+
+    def test_tuning_gain_replaces_prediction_once_for_new_confirmed_rows(self):
+        from wuwa_score.capture import GameWindow
+        from wuwa_score.recognition import TextBox
+        game = GameWindow(1, (0, 0, 1600, 900))
+        title = TextBox("隐迹铁影", .11, .13, .18, .04)
+        main = (StatRow("导电伤害加成", 6, ""), StatRow("攻击", 20, ""))
+        rows = (StatRow("暴击伤害", 12.6, ""), StatRow("共鸣效率", 10.8, ""))
+        anchors = tuple(StatAnchor(.13, .253 + i * .04) for i in range(4))
+        with score_window() as window, patch("wuwa_score.overlay.monotonic", return_value=0) as now:
+            overlay = window.overlay
+            def show(count, name=title, review="", template="安娜-通用"):
+                echo = Echo(3, main, rows[:count], anchors=anchors[:2+count], title=name, review=review)
+                score = calculate_echo_score(template, 3, main, echo.sub_rows, target=35)
+                overlay.show(game, echo, score, template, roll_hint="下条若出暴击")
+                canvas = overlay.canvas
+                return [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+            with patch.object(overlay.window, "deiconify"), patch("wuwa_score.overlay._user32.SetWindowPos"):
+                show(0)
+                self.assertNotIn("本次 +6.75 分", show(1, review="复核中"))
+                self.assertIn("本次 +6.75 分", show(1))
+                self.assertIn("本次 +2.89 分", show(2))
+                self.assertNotIn("下条最好暴击", show(2))
+                now.return_value = 1.7
+                self.assertIn("下条最好暴击", show(2))
+                self.assertFalse(overlay.gain)
+                show(0)
+                show(2, name=replace(title, text="另一件"))
+                self.assertFalse(overlay.gain)
+                show(0)
+                overlay.hide()
+                show(2)
+                self.assertFalse(overlay.gain)
+                show(0)
+                self.assertIn("本次 +9.64 分", show(2))
 
     def test_overlay_fades_only_on_confirmed_stable_scores(self):
         from wuwa_score.capture import GameWindow
@@ -461,7 +501,7 @@ class TestTemplatePreferences(unittest.TestCase):
             lines = [i for i in overlay.canvas.find_all() if overlay.canvas.type(i) == "text"]
             merged = [i for i in lines if "理论最高" in overlay.canvas.itemcget(i, "text")]
             self.assertEqual(len(merged), 1)
-            self.assertEqual(overlay.canvas.itemcget(merged[0], "text"), "理论最高 6.88  概率 100.00%")
+            self.assertEqual(overlay.canvas.itemcget(merged[0], "text"), "理论最高分 6.88  概率 100.00%")
             self.assertEqual(overlay.canvas.coords(merged[0])[0], 800)
 
     def test_goal_changes_recalculate_and_survive_restart(self):
