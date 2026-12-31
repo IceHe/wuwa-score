@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from time import monotonic
 import tkinter as tk
 from tkinter import messagebox, ttk
 import webbrowser
@@ -17,14 +18,14 @@ from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
 from .git_support import find_git
-from .overlay import GRADES, ScoreOverlay, paint_pull_table, score_grade
+from .overlay import CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
 from .preferences import (DEFAULT_LIMITS, MODES, load_template_preferences, parse_goals,
                           parse_limits, save_template_preferences)
 from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
     calculate_echo_score, default_template, format_probability, format_target_probability, format_template_label,
-    preview_score, reload_templates, substat_tier_label, template_names,
+    next_roll_hint, preview_score, reload_templates, substat_tier_label, template_names,
 )
 from .template_selector import TemplateSelector
 
@@ -136,16 +137,19 @@ class ScoreWindow:
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         scores.columnconfigure((0, 1), weight=1, uniform="scores")
-        self.current, self.current_label, self.grade = self.score_card(scores, 0, "当前评分", ACCENT)
-        self.potential, _, _ = self.score_card(scores, 1, "理论最高", TEXT)
+        self.current, self.current_label, self.grade, _ = self.score_card(scores, 0, "当前评分", ACCENT)
+        self.potential, _, _, self.potential_title = self.score_card(scores, 1, "理论最高", TEXT)
         self.double_crit = tk.StringVar(value="—")
         self.potential_probability = tk.StringVar(value="—")
+        self.detail_titles = []
         for column, (title, variable) in enumerate((
             ("双暴概率", self.double_crit), ("达成概率", self.potential_probability)
         )):
             detail = tk.Frame(scores, bg=PANEL, padx=12, pady=6)
             detail.grid(row=1, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
-            tk.Label(detail, text=title, bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left")
+            label = tk.Label(detail, text=title, bg=PANEL, fg=MUTED, font=(FONT, 9))
+            label.pack(side="left")
+            self.detail_titles.append(label)
             tk.Label(detail, textvariable=variable, bg=PANEL, fg=TEXT,
                      font=(FONT, 9, "bold")).pack(side="right")
 
@@ -154,12 +158,20 @@ class ScoreWindow:
         goals.columnconfigure(0, weight=1)
         self.forecast = tk.StringVar(value=f"目标 {self.target:g} 分")
         self.advice = tk.StringVar()
-        tk.Label(goals, textvariable=self.forecast, bg=PANEL, fg=TEXT, anchor="w",
-                 font=(FONT, 10, "bold")).grid(row=0, column=0, sticky="ew")
-        tk.Label(goals, textvariable=self.advice, bg=PANEL, fg=ACCENT, anchor="w",
-                 font=(FONT, 10, "bold")).grid(row=1, column=0, sticky="ew")
+        self.forecast_label = tk.Label(goals, textvariable=self.forecast, bg=PANEL, fg=TEXT, anchor="w",
+                                       font=(FONT, 10, "bold"))
+        self.forecast_label.grid(row=0, column=0, sticky="ew")
+        self.advice_label = tk.Label(goals, textvariable=self.advice, bg=PANEL, fg=ACCENT, anchor="w",
+                                     font=(FONT, 10, "bold"))
+        self.advice_label.grid(row=1, column=0, sticky="ew")
         ttk.Button(goals, text="调整目标", style="Score.TButton", width=8,
                    command=self.open_settings).grid(row=0, column=1, rowspan=2)
+        self.roll_key = None
+        self.roll_due = None
+        self.roll_hint = tk.StringVar()
+        self.roll_label = tk.Label(goals, textvariable=self.roll_hint, bg=PANEL, fg=MUTED,
+                                   anchor="w", font=(FONT, 9))
+        self.roll_label.grid(row=2, column=0, columnspan=2, sticky="ew")
         self.cost = tk.StringVar()
         tk.Label(scores, textvariable=self.cost, bg=BG, fg=MUTED, font=(FONT, 9),
                  anchor="w").grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -301,13 +313,14 @@ class ScoreWindow:
         card.grid(row=0, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
         header = tk.Frame(card, bg=PANEL)
         header.pack(fill="x")
-        tk.Label(header, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9)).pack(side="left")
+        title = tk.Label(header, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9))
+        title.pack(side="left")
         grade = tk.Label(header, bg=PANEL, font=(FONT, 10, "bold"))
         grade.pack(side="right")
         value = tk.StringVar(value="—")
         number = tk.Label(card, textvariable=value, bg=PANEL, fg=color, font=(FONT, 23, "bold"))
         number.pack(anchor="w")
-        return value, number, grade
+        return value, number, grade, title
 
     def edit_grades(self):
         dialog = tk.Toplevel(self.settings, bg=BG, padx=16, pady=12)
@@ -475,6 +488,7 @@ class ScoreWindow:
             self.show_update_error(title, f"无法加载权重文件。当前评分继续使用已加载的权重。\n\n{error}")
             return
 
+        self.roll_key = None
         choices = template_names()
         if self.manual_template not in choices:
             self.manual_template = self.saved_template if self.saved_template in choices else None
@@ -529,6 +543,10 @@ class ScoreWindow:
                     self.remember_echo(self.echo)
                 self.render()
         self.poll_update()
+        # Expensive conditional distributions can wait until the first score is visible.
+        if self.roll_due is not None and monotonic() >= self.roll_due and not self.analyzing:
+            self.roll_due = None
+            self.roll_hint.set(next_roll_hint(self.active_template, self.echo, self.score))
         self.refresh_overlay()
         if painted and painted.echo and painted.started is not None and self.overlay.drawn is not None:
             key = "preview" if (painted.echo.review or (painted.echo.comparison_left
@@ -557,7 +575,7 @@ class ScoreWindow:
         elif self.score is not None:
             self.overlay.show(self.game, self.echo, self.score, self.applied_template_label,
                               mode=self.overlay_mode.get(), limits=self.limits, left_score=self.left_score,
-                              pinned_score=self.pinned_score)
+                              pinned_score=self.pinned_score, roll_hint=self.roll_hint.get())
         else:
             self.overlay.hide()
 
@@ -612,7 +630,19 @@ class ScoreWindow:
         return calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows,
                                     target=self.target, threshold=self.threshold)
 
+    def schedule_prediction(self, key=None):
+        if key != self.roll_key:
+            self.roll_key = key
+            self.roll_due = monotonic() + .15 if key else None
+            self.roll_hint.set("")
+        if key:
+            self.roll_label.grid()
+        else:
+            self.roll_label.grid_remove()
+
     def _render_current(self):
+        if self.pulls is not None or not self.echo or self.echo.review or len(self.echo.sub_rows) >= 5:
+            self.schedule_prediction()
         if self.pulls is not None:
             self.score = None
             self.cost.set("")
@@ -622,6 +652,14 @@ class ScoreWindow:
             return
         self.pull_panel.grid_remove()
         self.rows.delete(*self.rows.get_children())
+        done = self.echo is not None and not self.echo.review and len(self.echo.sub_rows) == 5
+        self.potential_title.configure(text="目标分" if done else "理论最高")
+        self.detail_titles[0].configure(text="双暴" if done else "双暴概率")
+        self.detail_titles[1].configure(text="目标分差" if done else "达成概率")
+        if done:
+            self.forecast_label.grid_remove()
+        else:
+            self.forecast_label.grid()
         if self.echo is None:
             self.score = None
             self.current.set("—")
@@ -653,11 +691,19 @@ class ScoreWindow:
         score = self.score_panel(template, echo)
         left = echo.comparison_left
         self.left_score = self.score_panel(template, left, preview=True) if left else None
+        self.advice_label.configure(fg=CAUTION_COLOR if echo.review else advice_color(score))
         if echo.review:
             for variable in (self.potential, self.double_crit, self.potential_probability, self.forecast):
                 variable.set("—")
             self.advice.set("暂估 · " + echo.review)
+        elif done:
+            self.forecast.set("")
+            self.advice.set(score.advice)
+            self.potential.set(f"{score.target:g}")
+            self.double_crit.set("已集齐" if score.double_crit_probability == 1 else "未集齐")
+            self.potential_probability.set(difference(score.current_score, score.target))
         else:
+            self.schedule_prediction((template, echo.cost, echo.main_rows, echo.sub_rows, self.target))
             self.forecast.set(f"≥ {score.target:g} 分  ·  达标率 {format_target_probability(score.target_probability)}")
             self.advice.set(score.advice)
             self.potential.set(f"{score.potential_score:.2f}")

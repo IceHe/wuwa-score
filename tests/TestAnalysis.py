@@ -32,6 +32,18 @@ class TestAnalysis(TestCase):
         self.assertEqual(len(best), len(ranked))
         self.assertEqual(best, {scoring._catalog.options[name][0]: points for name, points in ranked})
 
+    def test_hint_prioritizes_conditional_odds_over_average_gain(self):
+        echo = sample(4)
+        score = calculate_echo_score(default_template(), echo.cost, echo.main_rows, echo.sub_rows, target=35)
+        rolls = [scoring.NextRoll("攻击%", 1, 10, 6, 1, .25),
+                 scoring.NextRoll("共鸣技能", 3, 8, 5, 1, .3)]
+        with patch.object(scoring, "next_rolls", return_value=rolls):
+            self.assertEqual(scoring.next_roll_hint(default_template(), echo, score),
+                             "下条若出共鸣技能 · 平均 +5.00 分 · 达标率 30.00%")
+            self.assertEqual(scoring.next_roll_hint(default_template(), sample(5), score), "")
+            self.assertNotIn("达标率", scoring.next_roll_hint(
+                default_template(), echo, replace(score, target_probability=0)))
+
     def test_next_rolls_reconstruct_overall_forecast(self):
         for count in range(5):
             echo = sample(count)

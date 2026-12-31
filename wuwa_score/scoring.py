@@ -516,6 +516,28 @@ def next_rolls(template_name, echo, target):
     return sorted(rolls, key=lambda roll: (-roll.mean, roll.name))
 
 
+def next_roll_hint(template_name, echo, score):
+    """Show one best conditional outcome, breaking ties by mean score gain."""
+    if echo.review or len(echo.sub_rows) >= 5:
+        return ""
+    rolls = next_rolls(template_name, echo, score.target)
+    if not rolls:
+        return ""
+    best = max(rolls, key=lambda roll: (round(roll.target_probability, 14), roll.mean))
+    if not best.maximum:
+        return "下一条无可加分词条"
+    name = best.name
+    if name in ("暴击", "暴击伤害") and any(
+            roll.name in ("暴击", "暴击伤害") and roll.name != name
+            and math.isclose(roll.mean, best.mean)
+            and math.isclose(roll.target_probability, best.target_probability) for roll in rolls):
+        name = "暴击或暴伤"
+    hint = f"下条若出{name} · 平均 +{best.mean:.2f} 分"
+    if 0 < score.target_probability < 1:
+        hint += f" · 达标率 {format_target_probability(best.target_probability)}"
+    return hint
+
+
 def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40, threshold=None):
     """Score OCR rows using XW-UID's per-entry truncation and 50-point scale."""
     result = _score_rows(_selected_template(template_name), cost, main_rows, sub_rows)

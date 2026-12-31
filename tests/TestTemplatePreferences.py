@@ -277,7 +277,8 @@ class TestTemplatePreferences(unittest.TestCase):
                         elif mode == "暂估":
                             overlay._paint(w, h, replace(echo, review="复核中"), score, template)
                         else:
-                            overlay._paint(w, h, echo, score, template, mode=mode)
+                            overlay._paint(w, h, echo, score, template, mode=mode,
+                                           roll_hint="下条若出暴击或暴伤 · 平均 +10.52 分 · 达标率 0.000123%")
                         items = canvas.find_all()
                         box = [i for i in items if canvas.type(i) == "rectangle"][-1]
                         x1, _, x2, _ = canvas.coords(box)
@@ -292,7 +293,112 @@ class TestTemplatePreferences(unittest.TestCase):
                             self.assertIn("理论最高 49.97  达成概率 < 0.001%",
                                           [canvas.itemcget(i, "text") for i in texts])
 
-    def test_completed_echo_keeps_summary_centered_on_details(self):
+    def test_overlay_fades_only_on_confirmed_stable_scores(self):
+        from wuwa_score.capture import GameWindow
+        game = GameWindow(1, (0, 0, 1600, 900))
+        echo = Echo(3, (), (), anchors=(StatAnchor(.8, .35),))
+        with score_window() as window, patch("wuwa_score.overlay.monotonic", return_value=0) as now:
+            overlay = window.overlay
+            score = calculate_echo_score(default_template(), 3, (), ())
+            with patch.object(overlay.window, "deiconify"), patch("wuwa_score.overlay._user32.SetWindowPos"):
+                overlay.show(game, echo, score, "模板")
+                now.return_value = 2.9
+                overlay.show(game, echo, score, "模板", roll_hint="预测")
+                self.assertEqual(overlay.opacity, 1)
+                now.return_value = 3.25
+                with patch.object(overlay, "_paint", side_effect=AssertionError):
+                    overlay.show(game, echo, score, "模板", roll_hint="预测")
+                self.assertAlmostEqual(overlay.opacity, .91)
+                now.return_value = 4
+                overlay.show(game, replace(echo, anchors=(StatAnchor(.81, .35),)), score, "模板")
+                self.assertAlmostEqual(overlay.window.attributes("-alpha"), .82, delta=.005)
+                overlay.show(game, replace(echo, cost=1), score, "模板")
+                self.assertEqual(overlay.opacity, 1)
+                now.return_value = 8
+                overlay.show(game, replace(echo, cost=1), score, "模板")
+                self.assertEqual(overlay.opacity, .82)
+                overlay.show(game, status="分析中")
+                self.assertEqual(overlay.opacity, 1)
+                overlay.show(game, replace(echo, review="复核中"), score, "模板")
+                self.assertIsNone(overlay.fade_start)
+                overlay.hide()
+                self.assertIsNone(overlay.fade_key)
+
+    def test_advice_colors_follow_relative_odds_and_actual_outcomes(self):
+        from wuwa_score.overlay import advice_color, CONTINUE_COLOR, CAUTION_COLOR, STOP_COLOR
+        with score_window() as window:
+            window.echo = Echo(3, (), (), anchors=(StatAnchor(.8, .35),))
+            window.render()
+            score = replace(window.score, target=35, current_score=10, threshold_percent=.1)
+            for odds, expected in ((0, STOP_COLOR), (.0007, STOP_COLOR), (.00095, CAUTION_COLOR),
+                                   (.0011, CAUTION_COLOR), (.002, CONTINUE_COLOR)):
+                self.assertEqual(advice_color(replace(score, target_probability=odds)), expected)
+            self.assertEqual(advice_color(replace(score, current_score=35)), CONTINUE_COLOR)
+            self.assertEqual(advice_color(replace(score, threshold_percent=0, target_probability=0)), STOP_COLOR)
+            window.overlay._paint(1600, 900, window.echo, window.score, "模板")
+            canvas = window.overlay.canvas
+            colors = [canvas.itemcget(i, "fill") for i in canvas.find_all() if canvas.type(i) == "text"
+                      and canvas.itemcget(i, "text") == window.advice.get()]
+            self.assertEqual(colors, [window.advice_label.cget("fg")])
+
+    def test_prediction_waits_for_stable_score_and_clears_on_switch(self):
+        echo = Echo(3, (), (), anchors=(StatAnchor(.8, .35),))
+        with score_window() as window, patch.object(app, "monotonic", return_value=1) as now:
+            window.echo = echo
+            window.render()
+            window.poll()
+            self.assertEqual(window.roll_hint.get(), "")
+            now.return_value = 1.2
+            window.poll()
+            hint = window.roll_hint.get()
+            window.echo = replace(echo, anchors=(StatAnchor(.81, .35),))
+            window.render()
+            self.assertEqual(window.roll_hint.get(), hint)
+            self.assertIsNone(window.roll_due)
+            self.assertIn("下条若出", hint)
+            self.assertIn("平均 +", hint)
+            for mode in app.MODES:
+                window.overlay._paint(1600, 900, echo, window.score, "模板", mode=mode, roll_hint=hint)
+                canvas = window.overlay.canvas
+                self.assertIn(hint, [canvas.itemcget(i, "text") for i in canvas.find_all()
+                                     if canvas.type(i) == "text"])
+            window.echo = replace(echo, review="复核中")
+            window.render()
+            self.assertEqual(window.roll_hint.get(), "")
+            self.assertIsNone(window.roll_due)
+            window.echo = echo
+            window.render()
+            window.echo = None
+            window.render()
+            now.return_value = 2
+            window.poll()
+            self.assertEqual(window.roll_hint.get(), "")
+
+    def test_five_confirmed_substats_replace_probabilities_with_results(self):
+        rows = tuple(StatRow(n, v, "") for n, v in (
+            ("暴击", 7.5), ("暴击伤害", 15), ("攻击%", 8.6), ("攻击", 40), ("防御", 50)))
+        echo = Echo(3, (), rows, anchors=tuple(StatAnchor(.8, .3 + i * .04) for i in range(5)))
+        with score_window() as window:
+            window.echo = echo
+            window.render()
+            self.assertEqual(window.potential_title.cget("text"), "目标分")
+            self.assertEqual(window.double_crit.get(), "已集齐")
+            self.assertEqual(window.forecast.get(), "")
+            for mode in app.MODES:
+                canvas = window.overlay.canvas
+                window.overlay._paint(1600, 900, echo, window.score, "模板", mode=mode)
+                labels = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+                self.assertTrue(any("达标" in line and "双暴" in line for line in labels))
+                self.assertFalse(any("概率" in line or "理论最高" in line for line in labels))
+            window.echo = replace(echo, review="复核中")
+            window.render()
+            self.assertIn("暂估", window.advice.get())
+            window.echo = replace(echo, sub_rows=rows[:4])
+            window.render()
+            self.assertIn("达标率", window.forecast.get())
+            self.assertEqual(window.potential_title.cget("text"), "理论最高")
+
+    def test_unfinished_echo_keeps_summary_centered_on_details(self):
         echo = Echo(3, (), (), anchors=(StatAnchor(.8, .3),))
         score = replace(calculate_echo_score(default_template(), 3, (), ()),
                         potential_score=6.88, potential_score_probability=1)
