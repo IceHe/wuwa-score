@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageEnhance
 
 from wuwa_score.scanner import ANALYZING_ECHO, GpuStatus, PARTIAL_ECHO, scan_live
 from wuwa_score.capture import GameWindow
-from wuwa_score.ocr import comparison_icons_visible, echo_panel_changed, echo_panel_signature
+from wuwa_score.ocr import comparison_icons_visible, echo_panel_changed, echo_panel_signature, material_preview
 from wuwa_score.recognition import Echo, StatAnchor, StatRow
 
 
@@ -155,6 +155,49 @@ class TestLiveEcho(unittest.TestCase):
         self.assertEqual(seen[2].status, ANALYZING_ECHO)
         self.assertEqual(seen[3].echo.equipped_names, names)
         self.assertTrue(updates.empty())
+
+    def test_material_hover_fill_and_removal_reuse_confirmed_tuning_score(self):
+        base = Image.new("RGB", GAME.bounds[2:], "#202838")
+        draw = ImageDraw.Draw(base)
+        draw.rectangle((175, 125, 260, 148), fill="#f6df83")
+        draw.rectangle((176, 170, 195, 180), fill="white")
+        for y in (228, 264):
+            draw.rectangle((214, y - 7, 248, y + 7), fill="#cccccc")
+            draw.rectangle((503, y - 7, 540, y + 7), fill="#cccccc")
+        echo = Echo(3, (StatRow("攻击%", 6, "6%"), StatRow("攻击", 20, "20")), (),
+                    anchors=(StatAnchor(.13, .253, .16, .34), StatAnchor(.13, .293, .16, .34)))
+        tooltip = base.copy()
+        ImageDraw.Draw(tooltip).rectangle((318, 171, 775, 839), fill="#161819")
+        hover = Image.blend(base, tooltip, .25)
+        preview = base.copy()
+        draw = ImageDraw.Draw(preview)
+        draw.rectangle((237, 170, 274, 185), fill="#f6df83")
+        draw.rectangle((380, 215, 548, 276), fill="#ffe59c")
+        for size in ((1280, 720), (1600, 900), (1920, 1080)):
+            before = echo_panel_signature(base.resize(size), echo)
+            self.assertTrue(material_preview(before, echo_panel_signature(preview.resize(size), echo)))
+            for region in ((175, 125, 260, 148), (176, 170, 195, 180), (214, 221, 248, 235)):
+                changed = preview.copy()
+                ImageDraw.Draw(changed).rectangle(region, fill="#202838")
+                self.assertFalse(material_preview(before, echo_panel_signature(changed.resize(size), echo)))
+        upgraded = preview.copy()
+        draw = ImageDraw.Draw(upgraded)
+        draw.rectangle((210, 291, 272, 308), fill="white")
+        draw.rectangle((505, 291, 543, 308), fill="white")
+        result = replace(echo, sub_rows=(StatRow("暴击", 7.5, "7.5%"),),
+                         anchors=(*echo.anchors, StatAnchor(.13, .333, .17, .34)))
+        for latest in (base, hover):
+            with self.subTest(tooltip_during_ocr=latest is hover):
+                frames = [base, base, latest, hover] + [tooltip] * 10 + [preview, hover, base] * 3 + [upgraded] * 4
+                reader = Mock(equipped_names=(), panel_seen=True, roster_seen=False)
+                reader.read.side_effect = lambda frame, **kw: result if frame is upgraded else echo
+                updates = queue.SimpleQueue()
+                with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+                    scan_live(updates, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(0), GAME))
+                events = [updates.get() for _ in range(updates.qsize())]
+                self.assertEqual([event.echo for event in events if event.echo], [echo, result])
+                self.assertFalse(any(event.analyzing or event.clear for event in events))
+                self.assertEqual([call.args[0] for call in reader.read.call_args_list], [base, upgraded, upgraded])
 
     def test_one_bad_read_keeps_score_and_a_changed_value_requires_confirmation(self):
         first, original = sample(10, card=170)

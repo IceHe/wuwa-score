@@ -200,7 +200,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
             if reader is None:
                 publish(Update("正在加载 OCR 模型…"))
                 from .ocr import (EchoReader, _selected_card, comparison_icons_visible, echo_identity_changed,
-                                  echo_panel_changed, echo_panel_signature)
+                                  echo_panel_changed, echo_panel_signature, material_preview)
                 reader = EchoReader(gpu_model) if gpu_active else EchoReader()
                 if not gpu_active:
                     cpu_model = reader.model
@@ -259,6 +259,14 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                         stop.wait(.016 if BURST_ENABLED else WATCH_INTERVAL)
                         continue
                     observed = echo_panel_signature(image, scored.echo)
+                    if (prefer_tuning and not review_status(scored.echo) and not pending
+                            and material_preview(scored_signature, observed)):
+                        # Keep the original, unobstructed signature. Never let a tooltip
+                        # become the reference for a later upgrade or page change.
+                        missed = 0
+                        publish(scored)
+                        stop.wait(WATCH_INTERVAL)
+                        continue
                     if echo_identity_changed(scored_signature, observed):
                         count = observed.left_count
                         keep_left = False
@@ -388,6 +396,10 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
             reader.reset_resonator()
             continue
         latest_signature = echo_panel_signature(latest[0], echo)
+        # A tooltip may open while reading the last unobscured frame.
+        if (signature.tuning is not None and not review_status(provisional(echo))
+                and material_preview(signature, latest_signature)):
+            latest_signature = signature
         if (echo_identity_changed(signature, latest_signature)
                 or (echo.anchors[0].left > .5 and comparison_icons_visible(latest[0]) !=
                     (echo.comparison_left is not None or echo.comparison_pending))):

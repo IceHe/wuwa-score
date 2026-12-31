@@ -28,11 +28,20 @@ def load_gpu_model():
 
 
 @dataclass(frozen=True, eq=False)
+class TuningSignature:
+    name: np.ndarray
+    level: np.ndarray
+    labels: np.ndarray
+    preview: bool
+
+
+@dataclass(frozen=True, eq=False)
 class PanelSignature:
     stats: tuple
     title: tuple | None
     card: tuple[float, float] | None
     left_count: int = 0
+    tuning: TuningSignature | None = None
 
 
 def _stat_columns(width, height, echo):
@@ -106,6 +115,50 @@ def comparison_icons_visible(image):
     return True
 
 
+def _tuning_signature(image):
+    # Normalize the left panel to the 1600 × 900 layout. Material tooltips
+    # cover the digits, but leave the first characters of each label visible.
+    scale = min(image.width / 1600, image.height / 900)
+    crop = image.crop((round(166 * scale), round(120 * scale),
+                       round(296 * scale), round(460 * scale)))
+    pixels = np.asarray(crop.convert("RGB").resize((130, 340), Image.Resampling.BILINEAR))
+    gray = cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY)
+    # The gold destination level and XP bar appear before committing materials.
+    gold = cv2.inRange(pixels[44:81, 48:], (170, 145, 0), (255, 255, 165))
+    return TuningSignature(gray[:36, :], gray[45:63, :45], gray[92:, 45:],
+                           cv2.countNonZero(gold) >= 25)
+
+
+def material_preview(before, after):
+    """Only carry a confirmed score through a preview of the same upgrade."""
+    old, new = before.tuning, after.tuning
+    if old is None or new is None or min(len(before.stats), len(after.stats)) < 4:
+        return False
+    if not new.preview:
+        # Hover fades in before a material is selected. Track the old digit
+        # strokes, since the tooltip itself can add bright text over them.
+        for index in (1, 3):
+            baseline = before.stats[index][0]
+            current = after.stats[index][0]
+            if baseline.shape != current.shape:
+                return False
+            strokes = baseline >= 155
+            visible = np.count_nonzero(strokes)
+            dimmed = np.count_nonzero(strokes & (cv2.subtract(baseline, current) >= 25))
+            if visible < 30 or dimmed < visible * .6:
+                return False
+    # Ignore the XP bar, predicted values and background particles. Check
+    # the actual level separately and include locked rows to catch new rolls.
+    for a, b in ((old.name, new.name), (old.level, new.level), (old.labels, new.labels)):
+        bright = a >= 155
+        if np.count_nonzero(bright) < 25:
+            return False
+        changed = (bright | (b >= 155)) & (cv2.absdiff(a, b) >= 45)
+        if np.count_nonzero(changed) >= 20:
+            return False
+    return not echo_identity_changed(before, after)
+
+
 def echo_panel_signature(image, echo, *, secondary=False):
     width, height = image.size
     label_left, label_right, value_left, value_right = _stat_columns(width, height, echo)
@@ -146,7 +199,8 @@ def echo_panel_signature(image, echo, *, secondary=False):
                                           width - .23 * layout_width, height * .46)),)
     # In single-panel mode the scanner checks comparison_icons_visible
     # separately. Never include the animated model in the stat signature.
-    return PanelSignature(stats, title, None if tuning or secondary else _selected_card(image), left_count)
+    return PanelSignature(stats, title, None if tuning or secondary else _selected_card(image), left_count,
+                          _tuning_signature(image) if tuning and not secondary else None)
 
 
 def echo_identity_changed(before, after):
