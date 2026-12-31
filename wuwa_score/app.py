@@ -124,7 +124,7 @@ class ScoreWindow:
         content.rowconfigure(3, weight=1)
 
         controls = tk.Frame(content, background=BG)
-        controls.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        controls.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         controls.columnconfigure(1, weight=1)
         tk.Label(controls, text="评分模板", bg=BG, fg=TEXT, font=(FONT, 9)).grid(
             row=0, column=0, padx=(0, 6)
@@ -136,19 +136,19 @@ class ScoreWindow:
         self.selector.grid(row=0, column=1, sticky="ew")
         self.auto_match = tk.BooleanVar(value=automatic)
         ttk.Checkbutton(
-            controls, style="Score.TCheckbutton", text="自动", variable=self.auto_match,
+            controls, style="Score.TCheckbutton", text="自动匹配", variable=self.auto_match,
             command=self.apply_template_preferences,
         ).grid(row=0, column=2, padx=(8, 0))
         self.topmost = tk.BooleanVar(value=switches["topmost"])
         root.attributes("-topmost", self.topmost.get())
         ttk.Checkbutton(
-            controls, style="Score.TCheckbutton", text="置顶", variable=self.topmost,
+            controls, style="Score.TCheckbutton", text="窗口置顶", variable=self.topmost,
             command=self.toggle_topmost,
-        ).grid(row=0, column=3, padx=(8, 0))
+        ).grid(row=1, column=2, padx=(8, 0), pady=(8, 0))
 
         self.status = tk.StringVar(value="等待鸣潮切到前台")
-        tk.Label(content, textvariable=self.status, bg=BG, fg=MUTED, font=(FONT, 9),
-                 anchor="w").grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        tk.Label(controls, textvariable=self.status, bg=BG, fg=MUTED, font=(FONT, 9),
+                 anchor="w").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 10))
