@@ -130,7 +130,7 @@ def _tuning_signature(image):
 
 
 def material_preview(before, after):
-    """Only carry a confirmed score through a preview of the same upgrade."""
+    """Check whether the preview still belongs to the same upgrade."""
     old, new = before.tuning, after.tuning
     if old is None or new is None or min(len(before.stats), len(after.stats)) < 4:
         return False

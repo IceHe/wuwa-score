@@ -136,6 +136,7 @@ class Review:
     def __init__(self, echo, image):
         self.echo = echo
         self.ballots = {}
+        self.original_cells = {}
         self.attempt = 0
         for side, panel in enumerate((echo, echo.comparison_left)):
             if panel is None or not panel.review:
@@ -143,6 +144,7 @@ class Review:
             for i, (anchor, row, conf) in enumerate(zip(panel.anchors, panel.main_rows + panel.sub_rows,
                                                       panel.confidences)):
                 if needs_review(panel, i) and (cells := review_cells(image, anchor)):
+                    self.original_cells[side, i] = cells
                     votes = self.ballots[side, i] = Votes()
                     source = pixel_key(cells)
                     votes.add(source, "panel", row, conf)
@@ -151,6 +153,7 @@ class Review:
                             votes.add(source, "detail", other, score)
 
     def step(self, image, model):
+        """Pass None to review the original crops while a material preview obscures them."""
         method = ("original", "contrast")[self.attempt]
         self.attempt += 1
         work, batch = [], []
@@ -160,7 +163,7 @@ class Review:
             for index, anchor in enumerate(panel.anchors):
                 if not needs_review(panel, index):
                     continue
-                cells = review_cells(image, anchor)
+                cells = self.original_cells.get((side, index)) if image is None else review_cells(image, anchor)
                 if not cells:
                     continue
                 source = pixel_key(cells)

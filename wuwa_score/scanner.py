@@ -259,14 +259,17 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                         stop.wait(.016 if BURST_ENABLED else WATCH_INTERVAL)
                         continue
                     observed = echo_panel_signature(image, scored.echo)
-                    if prefer_tuning and material_preview(scored_signature, observed):
-                        # Keep the original, unobstructed signature. Never let a tooltip
-                        # become the reference for a later upgrade or page change.
+                    preview = prefer_tuning and material_preview(scored_signature, observed)
+                    if preview:
                         pending = None
                         missed = 0
-                        publish(scored)
-                        stop.wait(WATCH_INTERVAL)
-                        continue
+                        if review is None:
+                            publish(scored)
+                            stop.wait(WATCH_INTERVAL)
+                            continue
+                        # Finish the bounded review against the original cells.
+                        # Never let preview digits replace the clean reference.
+                        observed = scored_signature
                     if echo_identity_changed(scored_signature, observed):
                         count = observed.left_count
                         keep_left = False
@@ -285,7 +288,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                     elif pending is None and not missed and not echo_panel_changed(scored_signature, observed):
                         if review is not None:
                             tick = timings.start()
-                            candidate = review.step(image, reader.model)
+                            candidate = review.step(None if preview else image, reader.model)
                             timings.end("review", tick)
                             latest = take_frame()
                             if latest is None or latest[1] != game:

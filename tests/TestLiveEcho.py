@@ -156,7 +156,8 @@ class TestLiveEcho(unittest.TestCase):
         self.assertEqual(seen[3].echo.equipped_names, names)
         self.assertTrue(updates.empty())
 
-    def test_material_hover_fill_and_removal_reuse_confirmed_tuning_score(self):
+    @staticmethod
+    def tuning_frames():
         base = Image.new("RGB", GAME.bounds[2:], "#202838")
         draw = ImageDraw.Draw(base)
         draw.rectangle((175, 125, 260, 148), fill="#f6df83")
@@ -176,6 +177,36 @@ class TestLiveEcho(unittest.TestCase):
         draw.rectangle((214, 291, 239, 305), fill="#dddddd")
         draw.rectangle((237, 170, 274, 185), fill="#f6df83")
         draw.rectangle((380, 215, 548, 276), fill="#ffe59c")
+        return echo, base, tooltip, hover, preview
+
+    def test_material_preview_does_not_starve_a_pending_review(self):
+        from wuwa_score.review import CHECKING, UNCERTAIN, cell_image, review_cells
+
+        echo, base, tooltip, _, preview = self.tuning_frames()
+        echo = replace(echo, confidences=(.99, .75))
+        for initial, overlay, answer, final, attempts in (
+            (base, tooltip, "20", "", 1),
+            (preview, preview, "20", "", 1),
+            (base, preview, "?", UNCERTAIN, 2),
+        ):
+            with self.subTest(initial_preview=initial is preview, final=final):
+                frames = [initial, initial] + [overlay] * 12
+                reader = Mock(equipped_names=(), panel_seen=True, roster_seen=False)
+                reader.read.return_value = echo
+                recognize = reader.model.text_recognizer
+                recognize.return_value = [("攻击", .99), (answer, .99)]
+                updates = queue.SimpleQueue()
+                with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+                    scan_live(updates, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(0), GAME))
+                events = [updates.get() for _ in range(updates.qsize())]
+                self.assertEqual([event.echo.review for event in events if event.echo], [CHECKING, final])
+                reader.read.assert_called_once()
+                self.assertEqual(recognize.call_count, attempts)
+                expected = cell_image(review_cells(initial, echo.anchors[1])[1])
+                self.assertTrue((recognize.call_args_list[0].args[0][1] == expected).all())
+
+    def test_material_hover_fill_and_removal_reuse_confirmed_tuning_score(self):
+        echo, base, tooltip, hover, preview = self.tuning_frames()
         for size in ((1280, 720), (1600, 900), (1920, 1080)):
             before = echo_panel_signature(base.resize(size), echo)
             self.assertTrue(material_preview(before, echo_panel_signature(preview.resize(size), echo)))
