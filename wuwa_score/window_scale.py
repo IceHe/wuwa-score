@@ -7,11 +7,12 @@ from .theme import BG, MUTED
 
 
 class WindowScale:
-    def __init__(self, root, style, width, height, work_areas, redraw):
+    def __init__(self, root, style, width, height, work_areas, redraw, content):
         self.root = root
         self.width, self.height = width, height
         self.work_areas = work_areas
         self.redraw = redraw
+        self.content = content
         self.factor = 1
         self.metrics = []
         self.drag = None
@@ -29,6 +30,7 @@ class WindowScale:
             if options:
                 self.metrics.append((lambda name=name, **kw: style.configure(name, **kw), options))
         root.resizable(False, False)
+        self.placeholder = tk.Label(root, text="正在调整窗口大小…", bg=BG, fg=MUTED)
         for side in ("left", "right"):
             grip = tk.Canvas(root, width=12, height=12, bg=BG, highlightthickness=0,
                              cursor="bottom_left_corner" if side == "left" else "bottom_right_corner")
@@ -89,12 +91,26 @@ class WindowScale:
             if child.winfo_toplevel() is self.root:
                 self.capture(child)
 
+    @property
+    def resizing(self):
+        return bool(self.placeholder.winfo_manager())
+
     def configure(self, event):
-        if event.widget is self.root and event.width != self.applied_width and self.pending is None:
+        if event.widget is self.root and not self.resizing and event.width != self.applied_width:
+            self.schedule_apply()
+
+    def schedule_apply(self):
+        if self.pending is None:
             self.pending = self.root.after_idle(self.apply)
 
     def apply(self):
         self.pending = None
+        if self.drag is not None:
+            return
+        if self.resizing:
+            self.placeholder.place_forget()
+            for widget in self.content:
+                widget.grid()
         self.applied_width = self.root.winfo_width()
         self.factor = self.applied_width / self.width
         for configure, options in self.metrics:
@@ -137,6 +153,9 @@ class WindowScale:
         vertical = (bottom - y - frame_height) * self.width // self.height
         limit = max(self.width, min(horizontal, vertical))
         self.drag = side, event.x_root, event.y_root, width, edge, y, limit, frame_width
+        for widget in self.content:
+            widget.grid_remove()
+        self.placeholder.place(relx=.5, rely=.5, anchor="center")
         return "break"
 
     def motion(self, event):
@@ -153,6 +172,8 @@ class WindowScale:
         return "break"
 
     def finish(self, event):
-        self.motion(event)
-        self.drag = None
+        if self.drag is not None:
+            self.motion(event)
+            self.drag = None
+            self.schedule_apply()
         return "break"

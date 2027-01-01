@@ -219,6 +219,8 @@ class ScoreWindow:
         self.window_scale = None
 
         def fit_tabs(event=None):
+            if self.window_scale and self.window_scale.resizing:
+                return
             # Centre the strip over the notebook client, including its two-pixel border.
             factor = self.window_scale.factor if self.window_scale else 1
             inset = max(2, round(2 * factor))
@@ -406,7 +408,7 @@ class ScoreWindow:
         hidden = [widget for widget in hidden if not widget.winfo_manager()]
         for widget in hidden:
             widget.grid()
-        self.window_scale = WindowScale(root, style, width, height, work_areas, redraw_scaled)
+        self.window_scale = WindowScale(root, style, width, height, work_areas, redraw_scaled, (self.tabs, footer))
         for widget in hidden:
             widget.grid_remove()
         self.bind_entry_focus(root)
@@ -530,7 +532,7 @@ class ScoreWindow:
         tk.Label(heading, text=title, bg=PANEL, fg=ACCENT, font=(FONT, 10, "bold")).pack(side="left")
         if status is not None:
             tk.Label(heading, textvariable=status, bg=PANEL, fg=MUTED,
-                     font=(FONT, 9)).pack(side=status_side, padx=(8, 0))
+                     font=(FONT, 10 if status_side == "left" else 9)).pack(side=status_side, padx=(8, 0))
         return frame
 
     def create_settings(self):
@@ -1109,6 +1111,8 @@ class ScoreWindow:
 
     def draw_pulls(self, event=None):
         self.pull_panel.delete("all")
+        if self.window_scale and self.window_scale.resizing:
+            return
         width = self.pull_panel.winfo_width()
         factor = self.window_scale.factor if self.window_scale else 1
         if self.pulls is not None and width >= 300:
