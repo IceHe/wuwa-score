@@ -84,7 +84,7 @@ def launch_after_exit():
         raise FileNotFoundError(f"找不到启动脚本 {launcher}")
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     command = (f"Wait-Process -Id {os.getpid()} -ErrorAction SilentlyContinue; "
-               r"& .\start.cmd; if ($LASTEXITCODE -ne 0) { "
+               r"& .\scripts\run.cmd; if ($LASTEXITCODE -ne 0) { "
                "Add-Type -AssemblyName System.Windows.Forms; "
                "[Windows.Forms.MessageBox]::Show('重新启动失败，请运行 start.cmd 查看错误。', 'wuwa-score') }")
     return subprocess.Popen([str(powershell), "-NoProfile", "-NonInteractive", "-Command", command],
@@ -1126,6 +1126,13 @@ def run(template):
     worker.start()
     root.after(1500, window.start_checks)
     try:
+        ready = os.environ.pop("WUWA_SCORE_WINDOW_READY", None)
+        if ready:
+            root.update_idletasks()
+            if not root.winfo_viewable():
+                root.wait_visibility()
+            root.update_idletasks()
+            Path(ready).touch()
         root.mainloop()
     finally:
         stop.set()

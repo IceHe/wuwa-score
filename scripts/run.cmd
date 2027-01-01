@@ -13,7 +13,14 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 
+if not "%~1"=="" goto with_arguments
+".venv\Scripts\python.exe" scripts\launch.py
+goto finished
+
+:with_arguments
 ".venv\Scripts\python.exe" main.py %*
+
+:finished
 set "WUWA_SCORE_EXIT=%errorlevel%"
 popd
 exit /b %WUWA_SCORE_EXIT%
