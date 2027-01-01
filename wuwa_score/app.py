@@ -942,6 +942,8 @@ class ScoreWindow:
                 self.detail_frame = update.detail
                 self.detail_due = monotonic() + .35 if update.detail is not None else None
                 self.echo = update.echo
+                if update.pulls is not None and self.pulls is None:
+                    self.tabs.select(self.pull_tab)
                 self.pulls = update.pulls
                 if self.echo and not self.echo.review:
                     self.remember_echo(self.echo)
