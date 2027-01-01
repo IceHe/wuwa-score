@@ -153,7 +153,6 @@ class ScoreWindow:
         root.configure(background=BG)
         # Start between the two game panels so the window does not cover
         # the stats it needs to capture on a typical single-display setup.
-        root.minsize(390, 500)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(0, weight=1)
 
@@ -190,8 +189,24 @@ class ScoreWindow:
         style.configure("Panel.Score.Link.TButton", background=PANEL)
         style.map("Panel.Score.Link.TButton", background=[("active", PANEL)])
 
-        content = tk.Frame(root, background=BG, padx=14, pady=12)
-        content.grid(sticky="nsew")
+        style.configure("Score.TNotebook", background=BG, borderwidth=0, tabmargins=0)
+        style.configure("Score.TNotebook.Tab", background=PANEL, foreground=MUTED,
+                        font=(FONT, 10, "bold"), padding=(18, 7), borderwidth=0)
+        style.map("Score.TNotebook.Tab", background=[("selected", ACCENT), ("active", "#273748")],
+                  foreground=[("selected", BG), ("active", TEXT)], expand=[("selected", (0, 0, 0, 0))])
+        self.tabs = ttk.Notebook(root, style="Score.TNotebook")
+        self.tabs.grid(row=0, column=0, sticky="nsew", padx=14, pady=(10, 0))
+        self.tabs.enable_traversal()
+
+        def page(title):
+            frame = tk.Frame(self.tabs, bg=BG, pady=8)
+            self.tabs.add(frame, text=title)
+            return frame
+
+        content = self.echo_tab = page("声骸")
+        self.pull_tab = page("抽数计算")
+        self.settings = page("设置")
+        self.about = page("关于")
         content.columnconfigure(0, weight=1)
         content.rowconfigure(4, weight=1)
 
@@ -297,27 +312,23 @@ class ScoreWindow:
             tk.Label(field, text=label, bg=BG, fg=MUTED, font=(FONT, 9), padx=5).pack(side="left")
             tk.Label(field, textvariable=value, bg=BG, fg=TEXT, font=(FONT, 9), anchor="w",
                      width=1).pack(side="left", fill="x", expand=True)
-        self.pull_panel = tk.Canvas(content, background=BG, width=1, height=1,
-                                    highlightthickness=0)
+        self.pull_panel = tk.Canvas(self.pull_tab, background=BG, width=1, height=1, highlightthickness=0)
+        self.pull_panel.pack(fill="both", expand=True)
         self.pull_panel.bind("<Configure>", self.draw_pulls)
-        layout = tk.Frame(content, bg=BG)
-        layout.grid(row=5, column=0, sticky="ew", pady=(10, 8))
-        layout.columnconfigure((0, 1, 2), weight=1, uniform="actions")
-        ttk.Button(layout, text="声骸分析", style="Score.TButton",
-                   command=self.open_analysis).grid(row=0, column=0, sticky="ew")
-        ttk.Button(layout, text="设置", style="Score.TButton",
-                   command=self.open_settings).grid(row=0, column=1, sticky="ew", padx=6)
-        self.restart_button = ttk.Button(layout, text="重启", style="Score.TButton", command=self.restart)
-        self.restart_button.grid(row=0, column=2, sticky="ew")
+        self.pull_panel.bind("<Map>", self.draw_pulls)
+        tk.Label(self.pull_tab, text="月相和星声合计每 160 点折算 1 抽。\n限定角色券和武器券分别使用，常驻池共用常驻券。",
+                 bg=PANEL, fg=MUTED, justify="left", font=(FONT, 9), pady=10).pack(fill="x")
+        ttk.Button(content, text="声骸分析", style="Score.TButton", command=self.open_analysis).grid(
+            row=5, column=0, sticky="ew", pady=(8, 0))
 
-        footer = tk.Frame(content, bg=PANEL, padx=8, pady=3)
-        footer.grid(row=6, column=0, sticky="ew")
+        footer = tk.Frame(root, bg=PANEL, padx=8, pady=3)
+        footer.grid(row=1, column=0, sticky="ew", padx=14, pady=(0, 10))
         footer.columnconfigure(0, weight=1)
         self.status = tk.StringVar(value="等待鸣潮切换到前台")
         tk.Label(footer, textvariable=self.status, bg=PANEL, fg=MUTED, font=(FONT, 9),
                  width=1, anchor="w").grid(row=0, column=0, sticky="ew")
         self.update_notice = ttk.Button(footer, text="有新版本", style="Panel.Score.Link.TButton",
-                                        cursor="hand2", command=self.open_settings)
+                                        cursor="hand2", command=self.open_about)
         self.update_notice.grid(row=0, column=1, padx=(6, 0))
         self.update_notice.grid_remove()
         self.installed_version = build_label(ROOT)
@@ -327,6 +338,7 @@ class ScoreWindow:
             footer, textvariable=self.gpu_status, bg=PANEL, fg=MUTED, font=(FONT, 9),
         ).grid(row=0, column=2, padx=(8, 0))
         self.create_settings()
+        self.create_about()
 
         root.update_idletasks()
         width = max(390, root.winfo_reqwidth())
@@ -334,7 +346,8 @@ class ScoreWindow:
         border = max(0, root.winfo_rootx() - root.winfo_x())
         title = max(0, root.winfo_rooty() - root.winfo_y())
         height = min(root.winfo_reqheight(), root.winfo_screenheight() - 90)
-        root.maxsize(root.maxsize()[0], max(root.minsize()[1], height))
+        root.minsize(390, height)
+        root.maxsize(root.maxsize()[0], height)
         x, y = startup_position(self.window_position, width + 2 * border, height + title + border, areas)
         # Tk interprets a bare minus as a distance from the right or bottom edge.
         root.geometry(f"{width}x{height}+{x}+{y}")
@@ -402,63 +415,41 @@ class ScoreWindow:
         self.missing_query = query
         self.template_message.grid()
         self.template_note.set(f"未找到「{query[:14]}」。可更新角色评分模板后重试。")
-        self.open_settings()
+        self.open_about()
         self.update_button.focus_set()
 
+    def open_about(self):
+        self.tabs.select(self.about)
+
     def open_settings(self):
-        if not self.settings.winfo_ismapped():
-            self.depth_input.set(self.depth)
-            self.show_depth()
-            self.strategy_input.set(self.strategy)
-            for field, weight in zip(self.weight_inputs, self.custom_weights):
-                field.set(str(weight))
-            self.show_strategy()
-            self.target_input.set(f"{self.target:g}")
-            if self.update_job is None and not self.program_updated:
-                self.update_status.set(self.notice_text())
-            self.settings.update_idletasks()
-            x = self.root.winfo_rootx() + (self.root.winfo_width() - self.settings.winfo_reqwidth()) // 2
-            y = self.root.winfo_rooty() + (self.root.winfo_height() - self.settings.winfo_reqheight()) // 2
-            self.settings.geometry(f"+{x}+{y}")
-        self.settings.deiconify()
-        self.settings.attributes("-topmost", self.topmost.get())
-        self.settings.lift()
+        self.tabs.select(self.settings)
         self.target_entry.focus_set()
         self.target_entry.selection_range(0, "end")
 
+    @staticmethod
+    def section(parent, title, status=None, *, heading_columns=2):
+        frame = tk.Frame(parent, bg=PANEL, padx=10, pady=5)
+        frame.pack(fill="x", pady=(0, 4))
+        frame.columnconfigure((0, 1), weight=1, uniform="fields")
+        heading = tk.Frame(frame, bg=PANEL)
+        heading.grid(row=0, column=0, columnspan=heading_columns, sticky="ew")
+        tk.Label(heading, text=title, bg=PANEL, fg=ACCENT, font=(FONT, 10, "bold")).pack(side="left")
+        if status is not None:
+            tk.Label(heading, textvariable=status, bg=PANEL, fg=MUTED,
+                     font=(FONT, 9)).pack(side="right", padx=(8, 0))
+        return frame
+
     def create_settings(self):
-        dialog = self.settings = tk.Toplevel(self.root, bg=BG)
-        dialog.withdraw()
-        dialog.title("评分与程序设置")
-        dialog.transient(self.root)
-        dialog.resizable(False, False)
-        dialog.protocol("WM_DELETE_WINDOW", dialog.withdraw)
-        dialog.bind("<Escape>", lambda _: dialog.withdraw())
-        style = ttk.Style(dialog)
+        style = ttk.Style(self.root)
         style.configure("Apply.Score.TButton", background=ACCENT, foreground=BG, bordercolor=ACCENT,
                         lightcolor=ACCENT, darkcolor=ACCENT, font=(FONT, 9, "bold"))
         style.map("Apply.Score.TButton", background=[("pressed", "#5ABDAF"), ("active", "#96F1E2")])
-
-        content = tk.Frame(dialog, bg=BG, padx=14, pady=12)
-        content.pack(fill="both", expand=True)
-
-        def section(title, status=None, *, heading_columns=2):
-            frame = tk.Frame(content, bg=PANEL, padx=14, pady=12)
-            frame.pack(fill="x", pady=(0, 10))
-            frame.columnconfigure((0, 1), weight=1, uniform="fields")
-            heading = tk.Frame(frame, bg=PANEL)
-            heading.grid(row=0, column=0, columnspan=heading_columns, sticky="ew")
-            tk.Label(heading, text=title, bg=PANEL, fg=ACCENT, font=(FONT, 10, "bold")).pack(side="left")
-            if status is not None:
-                tk.Label(heading, textvariable=status, bg=PANEL, fg=MUTED,
-                         font=(FONT, 9)).pack(side="right", padx=(8, 0))
-            return frame
 
         def pair(left, right, row, gap=8):
             left.grid(row=row, column=0, sticky="ew", padx=(0, 5), pady=(gap, 0))
             right.grid(row=row, column=1, sticky="ew", padx=(5, 0), pady=(gap, 0))
 
-        goals = section("评分设置", heading_columns=1)
+        goals = self.section(self.settings, "评分设置", heading_columns=1)
         self.target_input = tk.StringVar(value=f"{self.target:g}")
         tk.Label(goals, text="目标分（0–50）", bg=PANEL, fg=TEXT, font=(FONT, 9)).grid(
             row=1, column=0, sticky="w", pady=(8, 4))
@@ -503,7 +494,7 @@ class ScoreWindow:
 
         style.configure("Panel.Score.TCheckbutton", background=PANEL)
         style.map("Panel.Score.TCheckbutton", background=[("active", PANEL)])
-        display = section("界面显示")
+        display = self.section(self.settings, "界面显示")
         self.overlay_button = ttk.Checkbutton(
             display, style="Panel.Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
             command=self.toggle_overlay,
@@ -519,31 +510,36 @@ class ScoreWindow:
         )
         self.overlay_reason_button.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
-        recognition = section("文字识别", self.gpu_status)
+        recognition = self.section(self.settings, "文字识别", self.gpu_status)
         self.gpu_button = ttk.Checkbutton(
             recognition, style="Panel.Score.TCheckbutton", text="优先使用 GPU",
             variable=self.gpu_selected, command=self.select_gpu, state="disabled",
         )
         self.gpu_button.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
+    def create_about(self):
+        tk.Label(self.about, text="wuwa-score", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack(pady=(18, 0))
+        tk.Label(self.about, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 9)).pack(pady=(0, 18))
         self.update_status = tk.StringVar()
-        actions = section("版本更新", self.update_status)
+        actions = self.section(self.about, "版本更新", self.update_status)
         self.program_button = ttk.Button(actions, text="更新软件", style="Score.TButton",
                                          command=lambda: self.start_update("program"))
         self.update_button = ttk.Button(actions, text="更新角色评分模板", style="Score.TButton",
                                         command=lambda: self.start_update("templates"))
-        pair(self.program_button, self.update_button, 1)
+        self.program_button.grid(row=1, column=0, sticky="ew", padx=(0, 5), pady=(8, 0))
+        self.update_button.grid(row=1, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
+        self.restart_button = ttk.Button(actions, text="重启", style="Score.TButton", command=self.restart)
+        self.restart_button.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.template_note = tk.StringVar()
         self.template_message = tk.Label(actions, textvariable=self.template_note, anchor="w", bg=PANEL, fg=ACCENT,
                  font=(FONT, 9), wraplength=300)
         self.template_message.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         self.template_message.grid_remove()
-        credits = tk.Frame(content, background=BG)
+        credits = tk.Frame(self.about, background=BG)
         credits.pack(fill="x")
         tk.Label(credits, text="作者", bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
         ttk.Button(credits, text="IceHe何瀚清", style="Score.Link.TButton", cursor="hand2",
                    command=lambda: webbrowser.open_new_tab(AUTHOR_URL)).pack(side="left")
-        tk.Label(credits, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left", expand=True)
         ttk.Button(
             credits, text="项目主页 ↗", style="Score.Link.TButton", cursor="hand2",
             command=lambda: webbrowser.open_new_tab(PROJECT_URL),
@@ -568,9 +564,9 @@ class ScoreWindow:
         return value, number, grade, title, detail_title
 
     def edit_grades(self):
-        dialog = tk.Toplevel(self.settings, bg=BG, padx=16, pady=12)
+        dialog = tk.Toplevel(self.root, bg=BG, padx=16, pady=12)
         dialog.title("等级设置")
-        dialog.transient(self.settings)
+        dialog.transient(self.root)
         dialog.attributes("-topmost", self.topmost.get())
         dialog.resizable(False, False)
         tk.Label(dialog, text="各等级最低分（0–50）", bg=BG, fg=TEXT).grid(columnspan=2)
@@ -629,7 +625,7 @@ class ScoreWindow:
             target = parse_target(self.target_input.get())
         except ValueError:
             messagebox.showerror("输入无效", "目标分范围为 0–50。",
-                                 parent=self.settings)
+                                 parent=self.root)
             return
         strategy = self.strategy_input.get()
         if strategy == "自定义":
@@ -637,14 +633,14 @@ class ScoreWindow:
                 self.custom_weights = tuning.validate_weights([field.get() for field in self.weight_inputs])
             except ValueError:
                 messagebox.showerror("输入无效", "权重范围为 0–1000000，调谐器和密音筒不能同时为 0。",
-                                     parent=self.settings)
+                                     parent=self.root)
                 return
         self.depth = self.depth_input.get()
         self.strategy = strategy
         self.target = target
         self.target_input.set(f"{self.target:g}")
         self.apply_template_preferences()
-        self.settings.withdraw()
+        self.tabs.select(self.echo_tab)
 
     def toggle_topmost(self):
         def apply(window):
@@ -729,7 +725,7 @@ class ScoreWindow:
             self.gpu_status.set("GPU 不可用 · 使用 CPU")
 
     def dialog_parent(self):
-        return self.root.grab_current() or (self.settings if self.settings.winfo_viewable() else self.root)
+        return self.root.grab_current() or self.root
 
     def prompt_restart(self):
         parent = self.dialog_parent()
@@ -987,9 +983,15 @@ class ScoreWindow:
 
     def draw_pulls(self, event=None):
         self.pull_panel.delete("all")
-        width = event.width if event else self.pull_panel.winfo_width()
+        width = self.pull_panel.winfo_width()
         if self.pulls is not None and width >= 300:
             paint_pull_table(self.pull_panel, 1, 1, width - 2, self.pulls)
+        elif self.pulls is None:
+            center = self.pull_panel.winfo_height() // 2
+            self.pull_panel.create_text(width // 2, center - 32, text="等待识别唤取资源",
+                                        fill=ACCENT, font=(FONT, 12, "bold"))
+            self.pull_panel.create_text(width // 2, center + 16, text="在鸣潮中打开「唤取」，依次查看\n限定角色池、限定武器池和任意常驻池。",
+                                        justify="center", fill=MUTED, font=(FONT, 9))
 
     @staticmethod
     def stat_snapshot(echo):
@@ -1143,14 +1145,8 @@ class ScoreWindow:
     def _render_current(self):
         if self.pulls is not None or not self.echo or self.echo.review or len(self.echo.sub_rows) >= 5:
             self.schedule_prediction()
-        if self.pulls is not None:
-            self.score = None
-            self.cost.set("词条")
-            self.pull_panel.grid(row=2, column=0, rowspan=3, sticky="nsew")
-            tk.Misc.tkraise(self.pull_panel)
+        if self.tabs.select() == str(self.pull_tab):
             self.draw_pulls()
-            return
-        self.pull_panel.grid_remove()
         for cells in self.cells:
             for cell in cells:
                 cell.configure(text="")

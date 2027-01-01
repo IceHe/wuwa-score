@@ -137,8 +137,9 @@ class TestTemplatePreferences(unittest.TestCase):
             selector.set("查询不存在的角色")
             selector._show(selector.get())
             self.assertTrue(selector._is_open())
-            self.assertEqual(window.settings.state(), "withdrawn")
+            self.assertEqual(window.tabs.select(), str(window.echo_tab))
             selector._confirm(None)
+            self.assertEqual(window.tabs.select(), str(window.about))
             self.assertEqual(selector.get(), old)
             self.assertIn("查询不存在的角色", window.template_note.get())
             update.assert_not_called()
@@ -199,17 +200,57 @@ class TestTemplatePreferences(unittest.TestCase):
                 positions.add((panel.winfo_height(), window.rows.winfo_y()))
             self.assertEqual(len(positions), 1)
 
+    def test_tabs_keep_selection_during_pull_updates(self):
+        from wuwa_score.convene import Pulls
+
+        with score_window() as window:
+            tabs = window.tabs
+            self.assertEqual([tabs.tab(tab, "text") for tab in tabs.tabs()], ["声骸", "抽数计算", "设置", "关于"])
+            window.root.deiconify()
+            window.goal_button.invoke()
+            self.assertEqual(tabs.select(), str(window.settings))
+            window.pulls = Pulls(160, 320, 2, 3, 4)
+            window.render()
+            self.assertEqual(tabs.select(), str(window.settings))
+            tabs.select(window.pull_tab)
+            window.root.update()
+            canvas = window.pull_panel
+
+            def labels():
+                return [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+
+            self.assertIn("8 抽", labels())
+            window.pulls = None
+            window.render()
+            self.assertNotIn("8 抽", labels())
+            self.assertIn("等待识别唤取资源", labels())
+            window.show_update_notice("program", True)
+            window.update_notice.invoke()
+            self.assertEqual(tabs.select(), str(window.about))
+
+    def test_custom_weights_fit_settings_tab(self):
+        with score_window() as window:
+            window.root.deiconify()
+            window.open_settings()
+            window.strategy_input.set("自定义")
+            window.show_strategy()
+            window.root.update()
+            self.assertTrue(window.weight_panel.winfo_ismapped())
+            gpu = window.gpu_button
+            self.assertTrue(gpu.winfo_ismapped())
+            self.assertLessEqual(gpu.winfo_y() + gpu.winfo_reqheight(), gpu.master.winfo_height())
+
     def test_compact_dashboard_and_settings(self):
         self.path.parent.mkdir()
         self.path.write_text('{"overlay_mode":"极简"}', encoding="utf-8")
         with score_window() as window:
-            self.assertEqual(window.settings.state(), "withdrawn")
+            self.assertEqual(window.tabs.select(), str(window.echo_tab))
             window.open_settings()
             window.echo = Echo(3, (StatRow("导电伤害加成", 6, ""), StatRow("攻击", 20, "")), (),
                                anchors=(StatAnchor(.13, .25), StatAnchor(.13, .29)))
             window.target_input.set("35")
             window.apply_goals()
-            self.assertEqual(window.settings.state(), "withdrawn")
+            self.assertEqual(window.tabs.select(), str(window.echo_tab))
             self.assertIn("达标率", window.forecast.get())
             self.assertNotIn("期望", window.forecast.get())
             self.assertEqual(window.advice.get(), f"{window.score.current_score:.2f} 分 · 建议继续")
@@ -350,8 +391,8 @@ class TestTemplatePreferences(unittest.TestCase):
             for _ in range(2):
                 window.open_settings()
                 window.root.update()
-                self.assertTrue(window.settings.attributes("-topmost"))
-                window.settings.withdraw()
+                self.assertTrue(window.root.attributes("-topmost"))
+                window.tabs.select(window.echo_tab)
             window.open_settings()
             window.open_analysis()
             window.root.update_idletasks()
@@ -361,7 +402,7 @@ class TestTemplatePreferences(unittest.TestCase):
                 window.topmost.set(enabled)
                 window.toggle_topmost()
                 window.root.update_idletasks()
-                for child in (window.root, window.settings, window.analysis.window, grades):
+                for child in (window.root, window.analysis.window, grades):
                     self.assertEqual(bool(child.attributes("-topmost")), enabled)
             window.prompt_restart()
             dialog = window.root.grab_current()
@@ -373,7 +414,7 @@ class TestTemplatePreferences(unittest.TestCase):
     def test_restore_switches_before_scanner_starts(self):
         with score_window() as window:
             for button in (window.overlay_button, window.topmost_button):
-                self.assertEqual(button.winfo_toplevel(), window.settings)
+                self.assertEqual(button.winfo_toplevel(), window.root)
                 self.assertTrue(button.instate(("selected",)))
                 button.invoke()
             window.gpu_selected.set(True)
@@ -389,7 +430,7 @@ class TestTemplatePreferences(unittest.TestCase):
         from wuwa_score.scanner import GpuStatus
 
         with score_window() as window:
-            self.assertEqual(window.gpu_button.winfo_toplevel(), window.settings)
+            self.assertEqual(window.gpu_button.winfo_toplevel(), window.root)
             self.assertTrue(window.prefer_gpu.is_set())
             self.assertFalse(window.gpu_selected.get())
             self.assertTrue(window.gpu_button.instate(("disabled",)))
@@ -650,7 +691,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.echo = Echo(3, (), (), anchors=(StatAnchor(.8, .35),))
             window.render()
             checkbox = window.overlay_reason_button
-            self.assertEqual(checkbox.winfo_toplevel(), window.settings)
+            self.assertEqual(checkbox.winfo_toplevel(), window.root)
             self.assertFalse(checkbox.instate(("selected",)))
 
             overlay = window.overlay
