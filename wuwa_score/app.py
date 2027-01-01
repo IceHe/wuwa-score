@@ -976,7 +976,7 @@ class ScoreWindow:
         if roll is not None:
             if roll.maximum:
                 title = f"下条最佳 {roll.name}"
-                gain = f"平均 +{roll.mean:.2f}"
+                gain = f"中位值 +{roll.median:.2f}"
                 if 0 < self.score.target_probability < 1:
                     odds = f"达标率 {format_rare_probability(roll.target_probability)}"
                 self.roll_hint = f"{title} · {gain} 分"

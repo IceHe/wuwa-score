@@ -491,7 +491,7 @@ class TestTemplatePreferences(unittest.TestCase):
             overlay = window.overlay
             for prefix in ("🔒 ", ""):
                 overlay._paint(1600, 900, echo, score, prefix + "安娜-通用",
-                               roll_hint="下条最佳 暴击 · 平均 +9.68 分")
+                               roll_hint="下条最佳 暴击 · 中位值 +9.68 分")
                 canvas = overlay.canvas
                 lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")
                          for i in canvas.find_all() if canvas.type(i) == "text"}
@@ -503,8 +503,8 @@ class TestTemplatePreferences(unittest.TestCase):
                 self.assertEqual(list(lines.values())[1:], [str(primary), *[str(secondary)] * 4])
                 self.assertEqual(list(lines)[1], f"{score.current_score:.2f} 分 · {score.advice}")
                 self.assertFalse(any("达标率" in line for line in lines))
-                self.assertIn("下条最佳 暴击 · 平均 +9.68 分", lines)
-                self.assertEqual(list(lines)[-2], "下条最佳 暴击 · 平均 +9.68 分")
+                self.assertIn("下条最佳 暴击 · 中位值 +9.68 分", lines)
+                self.assertEqual(list(lines)[-2], "下条最佳 暴击 · 中位值 +9.68 分")
                 self.assertIn(prefix + "安娜-通用评分", lines)
 
     def test_enhancement_summary_stays_between_stats_and_inventory(self):
@@ -525,7 +525,7 @@ class TestTemplatePreferences(unittest.TestCase):
                             overlay._paint(w, h, replace(echo, review="复核中"), score, template)
                         else:
                             overlay._paint(w, h, echo, score, template,
-                                           roll_hint="下条最佳 暴击 · 平均 +10.52 分")
+                                           roll_hint="下条最佳 暴击 · 中位值 +10.52 分")
                         items = canvas.find_all()
                         box = [i for i in items if canvas.type(i) == "rectangle"][-1]
                         x1, _, x2, _ = canvas.coords(box)
@@ -706,13 +706,13 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(window.roll_hint, hint)
             self.assertIsNone(window.roll_due)
             self.assertRegex(hint, r"^下条最佳 .+ · ")
-            self.assertIn("平均 +", hint)
+            self.assertIn("中位值 +", hint)
             window.root.update_idletasks()
             title, odds, gain = window.roll_cells
             name_cell, value_cell, _, score_cell = window.cells[-1]
             self.assertTrue(title.cget("text").startswith("下条最佳 "))
             self.assertTrue(odds.cget("text").startswith("达标率 "))
-            self.assertTrue(gain.cget("text").startswith("平均 +"))
+            self.assertTrue(gain.cget("text").startswith("中位值 +"))
             for prediction, stat in zip((title, odds, gain), (name_cell, value_cell, score_cell)):
                 self.assertEqual(prediction.winfo_x(), stat.winfo_x())
                 self.assertLessEqual(prediction.winfo_reqwidth(), prediction.winfo_width())
@@ -720,7 +720,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.overlay._paint(1600, 900, echo, window.score, "模板", roll_hint=hint)
             canvas = window.overlay.canvas
             lines = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
-            self.assertTrue(any(line.startswith("下条最佳 ") and " · 平均 +" in line for line in lines))
+            self.assertTrue(any(line.startswith("下条最佳 ") and " · 中位值 +" in line for line in lines))
             self.assertEqual(sum("达标率" in line for line in lines), 0)
             window.echo = replace(echo, review="复核中")
             window.render()

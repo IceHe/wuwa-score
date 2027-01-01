@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
-from itertools import combinations
+from itertools import accumulate, combinations
 import json
 import math
 from pathlib import Path
@@ -530,6 +530,7 @@ class NextRoll:
     mean: float
     positive_probability: float
     target_probability: float
+    median: float
 
 
 def _roll_options(echo, score):
@@ -573,6 +574,8 @@ def next_rolls(template_name, echo, target):
         weights = _SUBSTAT_TIER_WEIGHTS[name]
         total = sum(weights)
         mean = sum(n * w for n, w in zip(scores, weights)) / total / 100
+        # Use the first in-game tier whose cumulative probability reaches 50%.
+        median = next(n for n, cumulative in zip(scores, accumulate(weights)) if 2 * cumulative >= total) / 100
         positive = sum(w for n, w in zip(scores, weights) if n > 0) / total
         if slots == 1:
             chance = sum(w for n, w in zip(scores, weights) if n >= needed) / total
@@ -584,7 +587,7 @@ def next_rolls(template_name, echo, target):
             chance = sum(w * float(mass[max(0, needed - n):].sum())
                          for n, w in zip(scores, weights)) / total
         rolls.append(NextRoll(name, min(scores) / 100, max(scores) / 100, mean,
-                              positive, min(chance, 1.0)))
+                              positive, min(chance, 1.0), median))
     return sorted(rolls, key=lambda roll: (-roll.mean, roll.name))
 
 

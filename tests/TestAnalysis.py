@@ -34,8 +34,8 @@ class TestAnalysis(TestCase):
 
     def test_hint_prioritizes_conditional_odds_over_average_gain(self):
         echo = sample(4)
-        rolls = [scoring.NextRoll("攻击%", 1, 10, 6, 1, .25),
-                 scoring.NextRoll("共鸣技能", 3, 8, 5, 1, .3)]
+        rolls = [scoring.NextRoll("攻击%", 1, 10, 6, 1, .25, 6),
+                 scoring.NextRoll("共鸣技能", 3, 8, 5, 1, .3, 5)]
         with patch.object(scoring, "next_rolls", return_value=rolls):
             self.assertEqual(scoring.best_next_roll(default_template(), echo, 35), rolls[1])
         self.assertIsNone(scoring.best_next_roll(default_template(), sample(5), 35))
@@ -47,11 +47,19 @@ class TestAnalysis(TestCase):
             with self.subTest(count=count):
                 self.assertEqual(scoring.best_next_roll(template, sample(count), 35).name, name)
 
-        crit_rate = scoring.NextRoll("暴击", 1, 10, 6, 1, .25)
-        crit_damage = scoring.NextRoll("暴击伤害", 1, 10, 6, 1, .25)
+        crit_rate = scoring.NextRoll("暴击", 1, 10, 6, 1, .25, 6)
+        crit_damage = scoring.NextRoll("暴击伤害", 1, 10, 6, 1, .25, 6)
         for better_damage in (replace(crit_damage, target_probability=.3), replace(crit_damage, mean=7)):
             with patch.object(scoring, "next_rolls", return_value=[crit_rate, better_damage]):
                 self.assertEqual(scoring.best_next_roll(template, sample(0), 35), better_damage)
+
+    def test_next_roll_median_uses_tier_probabilities(self):
+        template = {"score_max": [50] * 3, "sub_props": {"暴击": 2, "防御": 1}}
+        with patch.object(scoring, "_selected_template", return_value=template):
+            rolls = {roll.name: roll for roll in next_rolls("test", sample(0), 35)}
+        self.assertEqual(rolls["暴击"].median, 15)
+        self.assertEqual(rolls["防御"].median, 50)
+        self.assertNotEqual(rolls["暴击"].median, rolls["暴击"].mean)
 
     def test_next_rolls_reconstruct_overall_forecast(self):
         for count in range(5):
