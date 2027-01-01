@@ -113,7 +113,11 @@ class TestTemplatePreferences(unittest.TestCase):
                 window.echo = None if count is None else Echo(1, (), rows[:count])
                 window.render()
                 window.root.update()
-                positions.add((window.forecast_label.master.winfo_height(), window.rows.winfo_y()))
+                panel = window.forecast_label.master
+                self.assertLessEqual(panel.winfo_height(), window.goal_button.winfo_height() + 8)
+                self.assertLessEqual(abs(window.advice_label.winfo_y() * 2 + window.advice_label.winfo_height()
+                                         - panel.winfo_height()), 1)
+                positions.add((panel.winfo_height(), window.rows.winfo_y()))
             self.assertEqual(len(positions), 1)
 
     def test_compact_dashboard_and_settings(self):

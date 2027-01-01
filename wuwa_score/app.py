@@ -90,7 +90,7 @@ class ScoreWindow:
         root.configure(background=BG)
         # Start between the two game panels so the window does not cover
         # the stats it needs to capture on a typical single-display setup.
-        root.minsize(390, 540)
+        root.minsize(390, 500)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(0, weight=1)
 
@@ -190,21 +190,18 @@ class ScoreWindow:
         goals.columnconfigure(0, weight=1)
         self.forecast = tk.StringVar(value=f"目标 {self.target:g} 分")
         self.advice = tk.StringVar()
-        self.forecast_label = tk.Label(goals, textvariable=self.forecast, bg=PANEL, fg=TEXT, anchor="w",
-                                       font=(FONT, 10, "bold"))
-        self.forecast_label.grid(row=0, column=0, sticky="ew")
         self.advice_label = tk.Label(goals, textvariable=self.advice, bg=PANEL, fg=ACCENT, anchor="w",
                                      font=(FONT, 10, "bold"))
-        self.advice_label.grid(row=1, column=0, sticky="ew")
-        ttk.Button(goals, text="调整目标", style="Score.TButton", width=8,
-                   command=self.open_settings).grid(row=0, column=1, rowspan=2)
+        self.advice_label.grid(row=0, column=0, sticky="w")
+        self.forecast_label = tk.Label(goals, textvariable=self.forecast, bg=PANEL, fg=TEXT,
+                                       font=(FONT, 9, "bold"))
+        self.forecast_label.grid(row=0, column=1, padx=4)
+        self.goal_button = ttk.Button(goals, text="调整目标", style="Score.TButton", width=8,
+                                      command=self.open_settings)
+        self.goal_button.grid(row=0, column=2)
         self.roll_key = None
         self.roll_due = None
         self.roll_hint = tk.StringVar()
-        self.roll_label = tk.Label(goals, textvariable=self.roll_hint, bg=PANEL, fg=MUTED,
-                                   anchor="w", font=(FONT, 9))
-        # Keep the prediction line mapped even when its text is empty.
-        self.roll_label.grid(row=2, column=0, columnspan=2, sticky="ew")
         self.cost = tk.StringVar()
 
 
@@ -230,6 +227,10 @@ class ScoreWindow:
                 cell.grid(row=row_number, column=column, sticky="nsew")
                 cells.append(cell)
             self.cells.append(cells)
+        # The seventh slot is free whenever another roll is possible.
+        self.roll_label = tk.Label(self.rows, textvariable=self.roll_hint, bg=PANEL, fg=MUTED,
+                                   anchor="w", padx=5, font=(FONT, 9))
+        self.roll_label.grid(row=8, column=0, columnspan=4, sticky="nsew")
         self.rows.grid(row=3, column=0, sticky="new")
         self.pull_panel = tk.Canvas(content, background=BG, width=1, height=1,
                                     highlightthickness=0)
@@ -875,6 +876,16 @@ class ScoreWindow:
             for cell in cells:
                 cell.configure(text="")
         done = self.echo is not None and not self.echo.review and len(self.echo.sub_rows) == 5
+        if self.echo and len(self.echo.sub_rows) < 5 and not self.echo.review:
+            self.roll_label.grid()
+        else:
+            self.roll_label.grid_remove()
+        if self.echo is None:
+            self.forecast_label.grid(column=0, sticky="w")
+        elif done or self.echo.review:
+            self.forecast_label.grid_remove()
+        else:
+            self.forecast_label.grid(column=1, sticky="")
         self.potential_title.configure(text="目标分" if done else "理论最高")
         self.detail_titles[0].configure(text="双暴" if done else "双暴概率")
         self.detail_titles[1].configure(text="目标分差" if done else "达成概率")
@@ -919,7 +930,11 @@ class ScoreWindow:
             self.schedule_prediction(None if score.main_warning else
                                      (template, echo.cost, echo.main_rows, echo.sub_rows, self.target))
             self.forecast.set(f"≥ {score.target:g} 分  ·  达标率 {format_target_probability(score.target_probability)}")
-            self.advice.set(score.advice)
+            if score.main_warning:
+                self.forecast_label.grid_remove()
+                self.advice.set(score.advice)
+            else:
+                self.advice.set(score.advice.partition(" · ")[0])
             self.potential.set(f"{score.potential_score:.2f}")
             self.double_crit.set(f"{score.double_crit_probability:.2%}")
             self.potential_probability.set(format_probability(score.potential_score_probability))
