@@ -168,7 +168,7 @@ class AnalysisWindow:
             self.table.configure(columns=())
             self.note.set("")
             return
-        details = app.detail_text.get()
+        details = " · ".join(filter(None, (app.echo.echo_name, app.echo.set_name)))
         prefix = f"{details}  ·  " if details else ""
         self.title.set(f"{app.echo.cost} COST  ·  {prefix}{app.score.current_score:.2f} 分  ·  {app.active_template}")
         (self.ranking, self.forecast, self.compare)[self.index]()

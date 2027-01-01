@@ -139,7 +139,7 @@ class ScoreWindow:
         content = tk.Frame(root, background=BG, padx=14, pady=12)
         content.grid(sticky="nsew")
         content.columnconfigure(0, weight=1)
-        content.rowconfigure(3, weight=1)
+        content.rowconfigure(4, weight=1)
 
         controls = tk.Frame(content, background=BG)
         controls.grid(row=0, column=0, sticky="ew", pady=(0, 8))
@@ -207,23 +207,26 @@ class ScoreWindow:
         self.roll_due = None
         self.roll_hint = tk.StringVar()
         self.cost = tk.StringVar(value="词条")
-        self.detail_text = tk.StringVar()
+        details = tk.Frame(content, bg=BG)
+        details.grid(row=3, column=0, sticky="ew", pady=(2, 0))
+        details.columnconfigure((0, 1), weight=1, uniform="details")
+        self.echo_name = tk.StringVar()
+        self.set_name = tk.StringVar()
+        for column, (label, value) in enumerate((("声骸种类", self.echo_name), ("声骸套装", self.set_name))):
+            field = tk.Frame(details, bg=BG)
+            field.grid(row=0, column=column, sticky="ew")
+            tk.Label(field, text=label, bg=BG, fg=MUTED, font=(FONT, 9), padx=5).pack(side="left")
+            tk.Label(field, textvariable=value, bg=BG, fg=TEXT, font=(FONT, 9), anchor="w",
+                     width=1).pack(side="left", fill="x", expand=True)
 
         self.rows = tk.Frame(content, bg=PANEL)
         self.rows.columnconfigure(0, weight=1)
-        for column, (title, width) in enumerate(zip(("词条", "数值", "档位", "得分"), (156, 62, 45, 62))):
+        for column, (title, width) in enumerate(zip((self.cost, "数值", "档位", "得分"), (156, 62, 45, 62))):
             self.rows.columnconfigure(column, minsize=width)
             anchor = "w" if column == 0 else "center"
-            if column == 0:
-                continue
-            tk.Label(self.rows, text=title, anchor=anchor, bg=BG, fg=MUTED,
+            heading = dict(textvariable=title) if column == 0 else dict(text=title)
+            tk.Label(self.rows, **heading, anchor=anchor, bg=BG, fg=MUTED,
                      font=(FONT, 9, "bold"), padx=5, pady=4).grid(row=0, column=column, sticky="ew")
-        header = tk.Frame(self.rows, bg=BG)
-        header.grid(row=0, column=0, sticky="ew")
-        tk.Label(header, textvariable=self.cost, bg=BG, fg=MUTED, font=(FONT, 9, "bold"),
-                 padx=5, pady=4).pack(side="left")
-        tk.Label(header, textvariable=self.detail_text, bg=BG, fg=TEXT, font=(FONT, 8),
-                 anchor="w", width=1).pack(side="left", fill="x", expand=True)
         tk.Frame(self.rows, bg="#42576C", height=1).grid(row=3, column=0, columnspan=4, sticky="ew",
                                                        padx=5, pady=2)
         self.cells = []
@@ -241,12 +244,12 @@ class ScoreWindow:
         self.roll_label = tk.Label(self.rows, textvariable=self.roll_hint, bg=PANEL, fg=MUTED,
                                    anchor="w", padx=5, font=(FONT, 9))
         self.roll_label.grid(row=8, column=0, columnspan=4, sticky="nsew")
-        self.rows.grid(row=3, column=0, sticky="new")
+        self.rows.grid(row=4, column=0, sticky="new")
         self.pull_panel = tk.Canvas(content, background=BG, width=1, height=1,
                                     highlightthickness=0)
         self.pull_panel.bind("<Configure>", self.draw_pulls)
         layout = tk.Frame(content, bg=BG)
-        layout.grid(row=4, column=0, sticky="ew", pady=(10, 8))
+        layout.grid(row=5, column=0, sticky="ew", pady=(10, 8))
         layout.columnconfigure((0, 1, 2), weight=1, uniform="actions")
         ttk.Button(layout, text="声骸分析", style="Score.TButton",
                    command=self.open_analysis).grid(row=0, column=0, sticky="ew")
@@ -256,7 +259,7 @@ class ScoreWindow:
         self.restart_button.grid(row=0, column=2, sticky="ew")
 
         footer = tk.Frame(content, bg=PANEL, padx=8, pady=3)
-        footer.grid(row=5, column=0, sticky="ew")
+        footer.grid(row=6, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
         self.status = tk.StringVar(value="等待鸣潮切换到前台")
         tk.Label(footer, textvariable=self.status, bg=PANEL, fg=MUTED, font=(FONT, 9),
@@ -765,7 +768,8 @@ class ScoreWindow:
             self.game = update.game
             self.analyzing = update.analyzing
             if update.echo is not None or update.clear:
-                self.detail_text.set("")
+                self.echo_name.set("")
+                self.set_name.set("")
                 self.detail_frame = update.detail
                 self.detail_due = monotonic() + .35 if update.detail is not None else None
                 self.echo = update.echo
@@ -839,7 +843,8 @@ class ScoreWindow:
             name, group = job.result()
             if source is self.echo and (name or group):
                 self.echo = replace(source, echo_name=name, set_name=group)
-                self.detail_text.set(" · ".join(filter(None, (name, group))))
+                self.echo_name.set(name)
+                self.set_name.set(group)
                 if self.history and self.history[0] is entry:
                     enriched = replace(entry, echo_name=name, set_name=group)
                     if enriched in self.history:
@@ -908,7 +913,7 @@ class ScoreWindow:
         if self.pulls is not None:
             self.score = None
             self.cost.set("词条")
-            self.pull_panel.grid(row=2, column=0, rowspan=2, sticky="nsew")
+            self.pull_panel.grid(row=2, column=0, rowspan=3, sticky="nsew")
             tk.Misc.tkraise(self.pull_panel)
             self.draw_pulls()
             return
