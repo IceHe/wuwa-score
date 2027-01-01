@@ -490,6 +490,45 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertEqual(window.grade.cget("text"), "")
 
+    def test_overlay_advice_reason_can_be_shown_on_its_own_line(self):
+        from wuwa_score.capture import GameWindow
+        game = GameWindow(1, (0, 0, 1600, 900))
+        with score_window() as window, patch.object(app, "foreground_game", return_value=game):
+            window.game = game
+            window.target = 50
+            window.echo = Echo(3, (), (), anchors=(StatAnchor(.8, .35),))
+            window.render()
+            checkbox = window.overlay_reason_button
+            self.assertEqual(checkbox.winfo_toplevel(), window.settings)
+            self.assertFalse(checkbox.instate(("selected",)))
+
+            overlay = window.overlay
+            canvas = overlay.canvas
+
+            def labels():
+                return [canvas.itemcget(item, "text") for item in canvas.find_all() if canvas.type(item) == "text"]
+
+            with patch.object(overlay.window, "deiconify"), patch("wuwa_score.overlay._user32.SetWindowPos"):
+                window.refresh_overlay()
+                self.assertEqual(labels()[1], "0.00 分 · 建议停止")
+                self.assertNotIn("理论上限不足", labels())
+                checkbox.invoke()
+                self.assertEqual(labels()[1:3], ["0.00 分 · 建议停止", "理论上限不足"])
+                self.assertIn("理论上限不足", window.advice.get())
+                checkbox.invoke()
+                self.assertNotIn("理论上限不足", labels())
+
+                window.target = 0
+                window.render()
+                window.refresh_overlay()
+                self.assertEqual(labels()[1], "0.00 分 · 建议保留")
+                self.assertNotIn("已达标", labels())
+                checkbox.invoke()
+                self.assertEqual(labels()[1:3], ["0.00 分 · 建议保留", "已达标"])
+
+        with score_window() as window:
+            self.assertTrue(window.overlay_reason_button.instate(("selected",)))
+
     def test_overlay_shows_scored_advice_without_target_odds(self):
         echo = Echo(3, (), (), anchors=(StatAnchor(.13, .25),))
         score = replace(calculate_echo_score(default_template(), 3, (), (), target=35),
@@ -508,7 +547,7 @@ class TestTemplatePreferences(unittest.TestCase):
                 self.assertEqual(primary.cget("weight"), "bold")
                 self.assertEqual(secondary.cget("weight"), "normal")
                 self.assertEqual(list(lines.values())[1:], [str(primary), *[str(secondary)] * 4])
-                self.assertEqual(list(lines)[1], f"{score.current_score:.2f} 分 · {score.advice}")
+                self.assertEqual(list(lines)[1], f"{score.current_score:.2f} 分 · {score.advice.split(' · ')[0]}")
                 self.assertFalse(any("达标率" in line for line in lines))
                 self.assertIn("下条最佳 暴击 · 中位值 +9.68 分", lines)
                 self.assertEqual(list(lines)[-2], "下条最佳 暴击 · 中位值 +9.68 分")
@@ -715,9 +754,12 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertRegex(hint, r"^下条最佳 .+ · ")
             self.assertIn("中位值 +", hint)
             window.root.update_idletasks()
-            title, odds, gain = window.roll_cells
+            title, odds, gain = window.roll_title, window.roll_odds, window.roll_gain
             name_cell, value_cell, _, score_cell = window.cells[-1]
-            self.assertTrue(title.cget("text").startswith("下条最佳 "))
+            self.assertEqual(window.roll_caption.cget("text"), "下条最佳")
+            self.assertTrue(window.roll_name.cget("text"))
+            self.assertNotEqual(title.cget("bg"), name_cell.cget("bg"))
+            self.assertEqual(window.roll_name.cget("bg"), gain.cget("bg"))
             self.assertTrue(odds.cget("text").startswith("达标率 "))
             self.assertTrue(gain.cget("text").startswith("中位值 +"))
             for prediction, stat in zip((title, odds, gain), (name_cell, value_cell, score_cell)):
@@ -732,7 +774,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.echo = replace(echo, review="复核中")
             window.render()
             self.assertEqual(window.roll_hint, "")
-            self.assertTrue(all(not cell.cget("text") and not cell.winfo_manager() for cell in window.roll_cells))
+            self.assertTrue(all(not widget.winfo_manager() for widget in window.roll_widgets))
             self.assertIsNone(window.roll_due)
             window.echo = echo
             window.render()

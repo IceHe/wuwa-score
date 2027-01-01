@@ -59,11 +59,13 @@ def load_template_preferences(path, switches=None):
 
 
 def save_template_preferences(path, template, auto_match, target, limits, *,
-                              topmost=True, overlay_enabled=True, prefer_gpu=True, window_position=None):
+                              topmost=True, overlay_enabled=True, overlay_advice_reason=False,
+                              prefer_gpu=True, window_position=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     content = json.dumps(dict(template=template, auto_match=auto_match, target=target,
                               grade_limits=limits, topmost=topmost, window_position=window_position,
-                              overlay_enabled=overlay_enabled, prefer_gpu=prefer_gpu), ensure_ascii=False)
+                              overlay_enabled=overlay_enabled, overlay_advice_reason=overlay_advice_reason,
+                              prefer_gpu=prefer_gpu), ensure_ascii=False)
     with TemporaryDirectory(dir=path.parent) as directory:
         temporary = Path(directory) / path.name
         temporary.write_text(content + "\n", encoding="utf-8")

@@ -112,7 +112,7 @@ class ScoreWindow:
         self.game = None
         self.score = None
         choices = template_names()
-        switches = dict(topmost=True, overlay_enabled=True, prefer_gpu=True)
+        switches = dict(topmost=True, overlay_enabled=True, overlay_advice_reason=False, prefer_gpu=True)
         (self.saved_template, self.auto_match, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         self.window_position = switches.get("window_position")
@@ -196,6 +196,7 @@ class ScoreWindow:
         self.topmost = tk.BooleanVar(value=switches["topmost"])
         root.attributes("-topmost", self.topmost.get())
         self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
+        self.overlay_advice_reason = tk.BooleanVar(value=switches["overlay_advice_reason"])
 
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 4))
@@ -250,12 +251,22 @@ class ScoreWindow:
                 cells.append(cell)
             self.cells.append(cells)
         # The seventh slot is free whenever another roll is possible.
-        self.roll_cells = []
-        for column, span in ((0, 1), (1, 2), (3, 1)):
-            cell = tk.Label(self.rows, bg=PANEL, fg=MUTED, anchor="w" if column == 0 else "center",
-                            font=(FONT, 9), padx=5, bd=0)
-            cell.grid(row=8, column=column, columnspan=span, sticky="nsew")
-            self.roll_cells.append(cell)
+        prediction_bg = "#172B36"
+        divider = tk.Frame(self.rows, bg="#375664", height=1)
+        divider.grid(row=8, column=0, columnspan=4, sticky="new")
+        self.roll_title = tk.Frame(self.rows, bg=prediction_bg)
+        self.roll_title.grid(row=8, column=0, sticky="nsew", pady=(1, 0))
+        self.roll_caption = tk.Label(self.roll_title, bg=prediction_bg, fg=MUTED, font=(FONT, 8), padx=0, bd=0)
+        self.roll_caption.pack(side="left", padx=(6, 5))
+        self.roll_name = tk.Label(self.roll_title, bg=prediction_bg, fg=ACCENT,
+                                  font=(FONT, 9, "bold"), padx=0, bd=0)
+        self.roll_name.pack(side="left")
+        self.roll_odds = tk.Label(self.rows, bg=prediction_bg, fg=MUTED, font=(FONT, 9), padx=4, bd=0)
+        self.roll_odds.grid(row=8, column=1, columnspan=2, sticky="nsew", pady=(1, 0))
+        self.roll_gain = tk.Label(self.rows, bg=prediction_bg, fg=ACCENT, font=(FONT, 9, "bold"), padx=4, bd=0)
+        self.roll_gain.grid(row=8, column=3, sticky="nsew", pady=(1, 0))
+        self.roll_widgets = (divider, self.roll_title, self.roll_odds, self.roll_gain)
+        self.show_next_roll()
         self.rows.grid(row=3, column=0, sticky="new")
 
         self.details = tk.Frame(content, bg=BG)
@@ -449,6 +460,11 @@ class ScoreWindow:
             command=self.toggle_topmost,
         )
         pair(self.overlay_button, self.topmost_button, 1)
+        self.overlay_reason_button = ttk.Checkbutton(
+            display, style="Panel.Score.TCheckbutton", text="浮层显示建议理由",
+            variable=self.overlay_advice_reason, command=self.toggle_overlay,
+        )
+        self.overlay_reason_button.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         recognition = section("文字识别", self.gpu_status)
         self.gpu_button = ttk.Checkbutton(
@@ -599,6 +615,7 @@ class ScoreWindow:
             save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match,
                                       self.target, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
+                                      overlay_advice_reason=self.overlay_advice_reason.get(),
                                       prefer_gpu=self.gpu_preference, window_position=self.window_position)
         except OSError:
             logging.exception("Could not save scoring template preferences")
@@ -880,7 +897,8 @@ class ScoreWindow:
         elif self.score is not None:
             self.overlay.show(self.game, self.echo, self.score, self.overlay_template,
                               limits=self.limits, left_score=self.left_score,
-                              pinned_score=self.pinned_score, roll_hint=self.roll_hint)
+                              pinned_score=self.pinned_score, roll_hint=self.roll_hint,
+                              show_advice_reason=self.overlay_advice_reason.get())
         else:
             self.overlay.hide()
 
@@ -971,18 +989,26 @@ class ScoreWindow:
             self.show_next_roll()
 
     def show_next_roll(self, roll=None):
-        title = odds = gain = self.roll_hint = ""
-        if roll is not None:
-            if roll.maximum:
-                title = f"下条最佳 {roll.name}"
-                gain = f"中位值 +{roll.median:.2f}"
-                if 0 < self.score.target_probability < 1:
-                    odds = f"达标率 {format_rare_probability(roll.target_probability)}"
-                self.roll_hint = f"{title} · {gain} 分"
-            else:
-                title = self.roll_hint = "下一条无可加分词条"
-        for cell, text in zip(self.roll_cells, (title, odds, gain)):
-            cell.configure(text=text)
+        self.roll_hint = ""
+        if roll is None:
+            for widget in self.roll_widgets:
+                widget.grid_remove()
+            return
+
+        caption, name, odds, gain = "下一条无可加分词条", "", "", ""
+        self.roll_hint = caption
+        if roll.maximum:
+            caption, name = "下条最佳", roll.name
+            gain = f"中位值 +{roll.median:.2f}"
+            if 0 < self.score.target_probability < 1:
+                odds = f"达标率 {format_rare_probability(roll.target_probability)}"
+            self.roll_hint = f"{caption} {name} · {gain} 分"
+        self.roll_caption.configure(text=caption)
+        self.roll_name.configure(text=name)
+        self.roll_odds.configure(text=odds)
+        self.roll_gain.configure(text=gain)
+        for widget in self.roll_widgets:
+            widget.grid()
 
     def _render_current(self):
         if self.pulls is not None or not self.echo or self.echo.review or len(self.echo.sub_rows) >= 5:
@@ -999,12 +1025,6 @@ class ScoreWindow:
             for cell in cells:
                 cell.configure(text="")
         done = self.echo is not None and not self.echo.review and len(self.echo.sub_rows) == 5
-        show_roll = self.echo and len(self.echo.sub_rows) < 5 and not self.echo.review
-        for cell in self.roll_cells:
-            if show_roll:
-                cell.grid()
-            else:
-                cell.grid_remove()
         self.potential_title.configure(text="目标分" if done else "理论最高")
         self.detail_titles[0].configure(text="双暴" if done else "双暴概率")
         self.detail_titles[1].configure(text="目标分差" if done else "达成概率")
