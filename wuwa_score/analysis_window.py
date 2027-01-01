@@ -113,7 +113,6 @@ class AnalysisWindow:
             self.owner.pin_echo(self.owner.history[self.table.index(row)])
         elif row:
             name = self.table.item(row, "values")[1]
-            self.owner.auto_match.set(False)
             self.owner.selector.choose(name)
 
     def columns(self, names, widths):
@@ -205,7 +204,7 @@ class AnalysisWindow:
         self.columns(("排名", "角色模板", "当前分", "评级"), (60, 240, 96, 84))
         ranked = rank_templates(app.echo)
         self.summary.set(f"共 {len(ranked)} 个角色编号  ·  同一编号取最高分模板")
-        self.note.set("双击或按回车应用模板并关闭自动匹配。\n仅按词条评分，未校验伤害元素、套装和配队。")
+        self.note.set("双击或按回车应用并固定模板。\n仅按词条评分，未校验伤害元素、套装和配队。")
         last = None
         for index, (name, points) in enumerate(ranked, 1):
             if last != points:

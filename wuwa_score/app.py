@@ -143,10 +143,10 @@ class ScoreWindow:
             style="Score.TCombobox"
         )
         self.selector.grid(row=0, column=1, sticky="ew")
-        self.auto_match = tk.BooleanVar(value=automatic)
+        self.fixed_template = tk.BooleanVar(value=not automatic)
         ttk.Checkbutton(
-            controls, style="Score.TCheckbutton", text="自动匹配", variable=self.auto_match,
-            command=self.apply_template_preferences,
+            controls, style="Score.TCheckbutton", text="固定模板", variable=self.fixed_template,
+            command=self.toggle_fixed_template,
         ).grid(row=0, column=2, padx=(8, 0))
         self.topmost = tk.BooleanVar(value=switches["topmost"])
         root.attributes("-topmost", self.topmost.get())
@@ -481,7 +481,14 @@ class ScoreWindow:
         dialog.bind("<Escape>", lambda _: dialog.destroy())
         dialog.grab_set()
 
+    def toggle_fixed_template(self):
+        if self.fixed_template.get():
+            self.select_template(self.active_template)
+        else:
+            self.apply_template_preferences()
+
     def select_template(self, name):
+        self.fixed_template.set(True)
         self.missing_query = ""
         self.template_message.grid_remove()
         self.manual_template = self.saved_template = name
@@ -522,7 +529,7 @@ class ScoreWindow:
 
     def save_preferences(self):
         try:
-            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match.get(),
+            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, not self.fixed_template.get(),
                                       self.target, self.threshold, self.overlay_mode.get(), self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
                                       prefer_gpu=self.gpu_selected.get())
@@ -826,9 +833,10 @@ class ScoreWindow:
     def render(self):
         self.left_score = self.pinned_score = None
         if self.echo is None:
-            automatic = self.last_matched_template if self.auto_match.get() else None
+            automatic = self.last_matched_template if not self.fixed_template.get() else None
             self.active_template = automatic or self.manual_template or default_template()
         self._render_current()
+        self.selector.display_active(self.active_template)
         if self.analysis:
             self.analysis.refresh()
 
@@ -884,7 +892,7 @@ class ScoreWindow:
             return
 
         echo = self.echo
-        automatic = self.auto_match.get()
+        automatic = not self.fixed_template.get()
         matched = echo.automatic_template if automatic else None
         if matched is not None and not echo.review:
             self.last_matched_template = matched
@@ -925,7 +933,7 @@ class ScoreWindow:
         self.grade.configure(text=grade, fg=color)
         self.current_label.configure(fg=color)
         self.current.set(f"{score.current_score:.2f}")
-        self.cost.set(f"{echo.cost} COST   ·   {self.applied_template_label}")
+        self.cost.set(f"{echo.cost} COST")
         for index, (row, points) in enumerate(zip(echo.main_rows + echo.sub_rows, score.row_scores)):
             main = index < len(echo.main_rows)
             style = score.row_styles[index]

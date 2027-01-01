@@ -247,7 +247,7 @@ class TestTemplatePreferences(unittest.TestCase):
             view.table.focus(top)
             view.choose(SimpleNamespace(keysym="Return"))
             self.assertEqual(window.manual_template, name)
-            self.assertFalse(window.auto_match.get())
+            self.assertTrue(window.fixed_template.get())
             view.switch(1)
             self.assertEqual(len(view.table.get_children()), 12)
             window.toggle_pin()
@@ -683,26 +683,29 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             window.echo = echo
             window.render()
-            window.auto_match.set(False)
-            window.apply_template_preferences()
+            self.assertFalse(window.fixed_template.get())
+            self.assertEqual(window.selector.get(), window.active_template)
+            window.fixed_template.set(True)
+            window.toggle_fixed_template()
+            self.assertEqual(window.manual_template, window.active_template)
             window.selector.choose("守岸人-通用")
             self.assertEqual("守岸人-通用（用户指定）", window.applied_template_label)
 
         with score_window() as window:
             self.assertEqual("守岸人-通用", window.selector.get())
-            self.assertFalse(window.auto_match.get())
+            self.assertTrue(window.fixed_template.get())
             window.echo = echo
             window.render()
             self.assertEqual("守岸人-通用（用户指定）", window.applied_template_label)
 
         with score_window("丽贝卡-通用") as window:
             self.assertEqual("丽贝卡-通用", window.selector.get())
-            window.auto_match.set(True)
+            window.fixed_template.set(False)
             window.apply_template_preferences()
 
         with score_window() as window:
             self.assertEqual("守岸人-通用", window.selector.get())
-            self.assertTrue(window.auto_match.get())
+            self.assertFalse(window.fixed_template.get())
 
     def test_weight_reload_discards_a_removed_automatic_template(self):
         with score_window() as window:

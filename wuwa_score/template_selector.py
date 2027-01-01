@@ -36,10 +36,18 @@ class TemplateSelector(ttk.Combobox):
         self.bind("<Return>", self._confirm)
         self.bind("<Escape>", self._cancel)
         self.bind("<FocusIn>", self._on_focus)
-        self.bind("<FocusOut>", self._hide)
+        self.bind("<FocusOut>", self._cancel)
         self.bind("<<ComboboxSelected>>", self._confirm)
         self.suggestions.bind("<ButtonPress-1>", self._on_result_click)
         window.bind("<ButtonPress-1>", self._on_window_click, add="+")
+
+    def display_active(self, name):
+        if self.selected == name:
+            return
+        if self._is_open() or (self.focus_get() == self and self.get() != self.selected):
+            self.selected = name
+            return
+        self._set_selection(name)
 
     def replace_choices(self, choices, selected):
         self.choices = tuple(choices)
