@@ -213,7 +213,7 @@ class ScoreWindow:
             return frame
 
         content = self.echo_tab = page("声骸")
-        self.pull_tab = page("抽数计算")
+        self.pull_tab = page("抽数")
         self.settings = page("设置")
         self.about = page("关于")
         content.columnconfigure(0, weight=1)

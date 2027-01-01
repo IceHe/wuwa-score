@@ -216,7 +216,7 @@ class TestTemplatePreferences(unittest.TestCase):
 
         with score_window() as window:
             tabs = window.tabs
-            self.assertEqual([tabs.tab(tab, "text") for tab in tabs.tabs()], ["声骸", "抽数计算", "设置", "关于"])
+            self.assertEqual([tabs.tab(tab, "text") for tab in tabs.tabs()], ["声骸", "抽数", "设置", "关于"])
             window.root.deiconify()
             window.goal_button.invoke()
             self.assertEqual(tabs.select(), str(window.settings))
