@@ -147,7 +147,8 @@ class ScoreWindow:
 
         self.base_title = "wuwa-score · 声骸评分"
         self.available_updates = set()
-        self.checking = {"program", "templates"}
+        self.startup_check = None
+        self.checking = set()
         self.update_checks = queue.SimpleQueue()
         self.missing_query = ""
         root.title(self.base_title)
@@ -386,9 +387,21 @@ class ScoreWindow:
         root.after(60, self.poll)
 
     def start_checks(self):
-        # Only plain Python data crosses the thread boundary.
-        threading.Thread(target=self.check_version, name="Version check", daemon=True).start()
-        threading.Thread(target=self.check_templates, name="Template check", daemon=True).start()
+        if self.startup_check is not None:
+            self.root.after_cancel(self.startup_check)
+            self.startup_check = None
+        if self.update_job is not None or self.program_updated:
+            return
+        for target, check in (("program", self.check_version), ("templates", self.check_templates)):
+            if target in self.checking:
+                continue
+            self.checking.add(target)
+            self.check_labels[target].set("检查中…")
+            threading.Thread(target=check, name=f"{target} check", daemon=True).start()
+
+    def on_tab_changed(self, event):
+        if self.tabs.select() == str(self.about):
+            self.start_checks()
 
     def check_templates(self):
         try:
@@ -397,28 +410,31 @@ class ScoreWindow:
             git = find_git()
             if git is None:
                 from scripts.update_program import bundled_templates_available
-                if bundled_templates_available(active_template_path()):
-                    self.update_checks.put("templates")
+                available = bundled_templates_available(active_template_path())
+                self.update_checks.put(("templates", available))
                 return
             output = subprocess.check_output(
                 [sys.executable, "-m", "scripts.update_xwuid_echo_templates",
                  "--check-installed", str(active_template_path())],
                 cwd=ROOT, env=git_environment(git), stdin=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
-            if output.strip() == b"AVAILABLE":
-                self.update_checks.put("templates")
+            if output.strip() not in (b"AVAILABLE", b"CURRENT"):
+                raise ValueError("无法识别评分模板检查结果")
+            self.update_checks.put(("templates", output.strip() == b"AVAILABLE"))
         except Exception:
+            self.update_checks.put(("templates", None))
             logging.debug("Background template check failed", exc_info=True)
 
     def check_version(self):
         try:
             from scripts.update_program import available_update
-            if available_update(ROOT, self.installed_version):
-                self.update_checks.put("program")
+            self.update_checks.put(("program", bool(available_update(ROOT, self.installed_version))))
         except Exception:
+            self.update_checks.put(("program", None))
             logging.debug("Background version check failed", exc_info=True)
 
     def show_update_notice(self, target, available):
+        self.check_labels[target].set("有新版本" if available else "无更新")
         if available:
             self.available_updates.add(target)
         else:
@@ -554,12 +570,18 @@ class ScoreWindow:
                                         command=lambda: self.start_update("templates"))
         self.program_button.grid(row=1, column=0, sticky="ew", padx=(0, 5), pady=(8, 0))
         self.update_button.grid(row=1, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
+        self.check_labels = {}
+        for column, target in enumerate(("program", "templates")):
+            status = self.check_labels[target] = tk.StringVar()
+            tk.Label(actions, textvariable=status, bg=PANEL, fg=ACCENT, font=(FONT, 9)).grid(
+                row=2, column=column, pady=(4, 0))
+        self.tabs.bind("<<NotebookTabChanged>>", self.on_tab_changed, add="+")
         self.restart_button = ttk.Button(actions, text="重启", style="Score.TButton", command=self.restart)
-        self.restart_button.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.restart_button.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.template_note = tk.StringVar()
         self.template_message = tk.Label(actions, textvariable=self.template_note, anchor="w", bg=PANEL, fg=ACCENT,
                  font=(FONT, 9), wraplength=300)
-        self.template_message.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        self.template_message.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         self.template_message.grid_remove()
         credits = tk.Frame(self.about, background=BG)
         credits.pack(fill="x", padx=8, pady=(8, 0))
@@ -840,6 +862,7 @@ class ScoreWindow:
             return
 
         self.checking.discard(target)
+        self.check_labels[target].set("")
         self.update_job = process, output, target, title
         self.restart_button.state(["disabled"])
         self.program_button.state(["disabled"])
@@ -904,9 +927,13 @@ class ScoreWindow:
 
     def poll(self):
         while not self.update_checks.empty():
-            target = self.update_checks.get_nowait()
+            target, available = self.update_checks.get_nowait()
             if target in self.checking:
-                self.show_update_notice(target, True)
+                self.checking.remove(target)
+                if available is None:
+                    self.check_labels[target].set("检查失败")
+                else:
+                    self.show_update_notice(target, available)
         events = []
         for _ in range(64):
             try:
@@ -1272,7 +1299,7 @@ def run(template):
     worker = threading.Thread(target=scan_live, args=(updates, stop),
                               kwargs={"prefer_gpu": window.prefer_gpu, "rescan": window.rescan}, name="Echo OCR")
     worker.start()
-    root.after(1500, window.start_checks)
+    window.startup_check = root.after(1500, window.start_checks)
     try:
         ready = os.environ.pop("WUWA_SCORE_WINDOW_READY", None)
         if ready:
