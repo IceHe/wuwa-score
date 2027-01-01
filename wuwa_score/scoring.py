@@ -14,6 +14,7 @@ import json
 import math
 from pathlib import Path
 
+from .role_release import ROLE_RELEASE_ORDER
 from .sonata import SONATA_TEMPLATES
 from .template_aliases import ROLE_NOTES
 
@@ -248,8 +249,11 @@ def active_template_path():
 
 
 def template_names():
-    """Return character and variant templates as unique display labels."""
-    return list(_catalog.options)
+    """Return display labels newest first, keeping each role's variants together."""
+    return sorted(_catalog.options, key=lambda label: (
+        label == _catalog.default,
+        ROLE_RELEASE_ORDER.get(_catalog.options[label][0], len(ROLE_RELEASE_ORDER)),
+    ))
 
 
 def tier_rates(name):

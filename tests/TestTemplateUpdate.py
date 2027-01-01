@@ -22,6 +22,16 @@ def template(name):
 
 
 class TestTemplateUpdate(unittest.TestCase):
+    def test_template_picker_groups_variants_in_reverse_debut_order(self):
+        names = scoring.template_names()
+        self.assertLess(names.index("露希尔-通用"), names.index("安娜-通用"))
+        self.assertLess(names.index("安娜-通用"), names.index("莉莉-通用"))
+        self.assertLess(names.index("莉莉-通用"), names.index("珂莱塔-通用"))
+        variants = [index for index, name in enumerate(names) if name.startswith("洛瑟菈-")]
+        self.assertEqual(variants, list(range(variants[0], variants[0] + 4)))
+        self.assertEqual(names[-1], scoring.default_template())
+        self.assertEqual(set(names), set(scoring._catalog.options))
+
     def test_rover_notes_keep_role_ids_and_resolve_legacy_names(self):
         cases = (
             ("雷主", "1309", "男漂"), ("雷主", "1310", "女漂"),

@@ -91,6 +91,19 @@ class TestTemplatePreferences(unittest.TestCase):
             window.check_templates()
             self.assertTrue(window.update_checks.empty())
 
+    def test_template_picker_arrow_has_a_larger_click_target(self):
+        with score_window() as window:
+            root, selector = window.root, window.selector
+            root.deiconify()
+            root.update()
+            y = selector.winfo_height() // 2
+            arrow = [x for x in range(selector.winfo_width()) if selector.identify(x, y).endswith("downarrow")]
+            self.assertGreaterEqual(len(arrow), 22)
+            selector.event_generate("<ButtonPress-1>", x=arrow[0] + 1, y=y)
+            self.assertTrue(selector._is_open())
+            self.assertEqual(selector.suggestions.get(0), "自动匹配")
+            self.assertEqual(selector.suggestions.get(1), "露希尔-通用")
+
     def test_template_selector_clears_selection_and_restores_text_on_blur(self):
         with score_window() as window:
             root, selector = window.root, window.selector

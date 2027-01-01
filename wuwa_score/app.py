@@ -163,6 +163,7 @@ class ScoreWindow:
                             lightcolor=PANEL, darkcolor=PANEL, padding=4)
             style.map(field, fieldbackground=[("readonly", PANEL)], foreground=[("readonly", TEXT)],
                       bordercolor=[("focus", ACCENT)], background=[("active", "#273748")])
+        style.configure("Score.TCombobox", arrowsize=22)
         style.configure("Score.TCheckbutton", background=BG, foreground=TEXT, font=(FONT, 9),
                         indicatorbackground=PANEL, indicatorforeground=ACCENT, indicatorbordercolor=MUTED)
         style.map("Score.TCheckbutton", background=[("active", BG)], indicatorbackground=[("active", PANEL)],
