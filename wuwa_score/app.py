@@ -220,7 +220,7 @@ class ScoreWindow:
         goals.columnconfigure(0, weight=1)
         self.forecast = tk.StringVar(value=f"目标 {self.target:g} 分")
         self.advice = tk.StringVar()
-        goal_font = (FONT, 9, "bold")
+        goal_font = (FONT, 12, "bold")
         self.advice_label = tk.Label(goals, textvariable=self.advice, bg=PANEL, fg=ACCENT, anchor="w",
                                      font=goal_font)
         self.advice_label.grid(row=0, column=0, columnspan=2, sticky="ew")
