@@ -464,14 +464,16 @@ class TestTemplatePreferences(unittest.TestCase):
         self.assertIn("冷凝", calculate_echo_score("散华", 3, main, ()).main_warning)
         self.assertFalse(calculate_echo_score("通用", 3, main, ()).main_warning)
 
-    def test_row_scores_go_from_gray_to_red(self):
+    def test_row_scores_go_from_gray_to_yellow(self):
         from wuwa_score.overlay import score_ink
 
         for style in ("main", "invalid", "core", "useful"):
             colors = [score_ink(style, points, None, None)[0] for points in (0, 4, 8, 12, 16, 17)]
             self.assertEqual(colors[0], "#989898")
-            redness = [red - max(green, blue) for red, green, blue in map(lambda c: bytes.fromhex(c[1:]), colors)]
-            self.assertTrue(all(a < b for a, b in zip(redness, redness[1:])))
+            self.assertEqual(colors[-1], "#FFE27A")
+            channels = [bytes.fromhex(color[1:]) for color in colors]
+            yellowness = [min(red, green) - blue for red, green, blue in channels]
+            self.assertTrue(all(a < b for a, b in zip(yellowness, yellowness[1:])))
 
     def test_invalid_main_replaces_advice_and_colors_window_and_overlay(self):
         from wuwa_score.overlay import TIER_COLORS, score_ink
