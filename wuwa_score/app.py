@@ -27,7 +27,7 @@ from .preferences import (AUTO_TEMPLATE, DEFAULT_LIMITS, load_template_preferenc
 from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
-    calculate_echo_score, default_template, format_rare_probability,
+    calculate_echo_score, default_template, find_template_name, format_rare_probability,
     best_next_roll, preview_score, reload_templates, substat_tier, tier_emphasis, template_for_echo_set, template_names,
 )
 from .template_selector import TemplateSelector
@@ -117,8 +117,8 @@ class ScoreWindow:
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         self.window_position = switches.get("window_position")
         self.position_timer = None
-        manual_template = template or self.saved_template
-        self.manual_template = manual_template if manual_template in choices else None
+        self.saved_template = find_template_name(self.saved_template) or self.saved_template
+        self.manual_template = find_template_name(template or self.saved_template)
         self.last_matched_template = None
         self.set_matched_template = None
         self.active_template = self.manual_template or default_template()
@@ -784,7 +784,7 @@ class ScoreWindow:
         self.roll_key = None
         choices = template_names()
         if self.manual_template not in choices:
-            self.manual_template = self.saved_template if self.saved_template in choices else None
+            self.manual_template = find_template_name(self.manual_template) or find_template_name(self.saved_template)
         if self.last_matched_template not in choices:
             self.last_matched_template = None
         self.selector.replace_choices((AUTO_TEMPLATE, *choices), self.template_selection)

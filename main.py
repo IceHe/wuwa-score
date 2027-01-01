@@ -11,7 +11,7 @@ from wuwa_score.preferences import parse_target
 from wuwa_score.scoring import (
     double_crit_target_probability, next_rolls, rank_templates,
     calculate_echo_score, default_template, format_probability, format_target_probability, format_template_label,
-    substat_tier_label, template_for_echo_set, template_names,
+    find_template_name, substat_tier_label, template_for_echo_set,
 )
 
 
@@ -26,7 +26,7 @@ def _panel_report(echo, score):
 def image_report(echo, template=None, *, target=40, detailed=True):
     matched = echo.automatic_template if template is None else None
     temporary = template_for_echo_set(echo) if template is None and not (matched or echo.review) else None
-    name = template or matched or temporary or default_template()
+    name = find_template_name(template) or template or matched or temporary or default_template()
     label = (f"临时评分模板 · {temporary}" if temporary else
              format_template_label(name, automatic=matched is not None, user_specified=template is not None))
 
@@ -96,8 +96,11 @@ def main():
     args = parser.parse_args()
     if args.image is None and (args.json or args.target is not None):
         parser.error("--json 和 --target 需要配合 --image 使用")
-    if args.template is not None and args.template not in template_names():
-        parser.error(f"未知的评分模板：{args.template}")
+    if args.template is not None:
+        template = find_template_name(args.template)
+        if template is None:
+            parser.error(f"未知的评分模板：{args.template}")
+        args.template = template
     if args.image:
         try:
             target = parse_target(40 if args.target is None else args.target)

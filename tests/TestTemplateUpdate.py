@@ -22,6 +22,23 @@ def template(name):
 
 
 class TestTemplateUpdate(unittest.TestCase):
+    def test_rover_notes_keep_role_ids_and_resolve_legacy_names(self):
+        cases = (
+            ("雷主", "1309", "男漂"), ("雷主", "1310", "女漂"),
+            ("风主", "1406", "男漂"), ("风主", "1408", "女漂"),
+            ("光主", "1501", "男漂"), ("光主", "1502", "女漂"),
+            ("暗主", "1604", "女漂"), ("暗主", "1605", "男漂"),
+        )
+        for role, role_id, note in cases:
+            legacy = f"{role}-通用（{role_id}）"
+            label = f"{role}-通用（{note}）"
+            with self.subTest(role_id=role_id):
+                self.assertEqual(scoring.template_for_role_id(role_id), label)
+                self.assertEqual(scoring.find_template_name(legacy), label)
+                self.assertNotIn(legacy, scoring.template_names())
+                self.assertIs(scoring._selected_template(legacy), scoring._selected_template(label))
+                self.assertEqual(scoring._selected_template(label)["name"], f"{role}-通用")
+
     def test_check_compares_effective_data_and_caches_image_only_changes(self):
         previous = {"source": {"commit": "old", "commit_timestamp": 100},
                     "templates": {"default": {"default": template("通用")}}, "conditions": {}}

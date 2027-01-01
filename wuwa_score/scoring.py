@@ -15,6 +15,7 @@ import math
 from pathlib import Path
 
 from .sonata import SONATA_TEMPLATES
+from .template_aliases import ROLE_NOTES
 
 TEMPLATE_FILE = Path(__file__).with_name("templates.json")
 LOCAL_TEMPLATE_FILE = TEMPLATE_FILE.parents[1] / "cache" / "live-templates.json"
@@ -126,26 +127,37 @@ def _build_template_options(templates):
         for variant, template in variants.items()
     ]
     duplicate_names = Counter(template["name"] for _, _, template in rows)
-    options = {}
+    options, aliases = {}, {}
     for char_id, variant, template in rows:
-        label = template["name"]
-        if duplicate_names[label] > 1:
-            label = f"{label}（{char_id}）"
+        source_name = template["name"]
+        duplicate = duplicate_names[source_name] > 1
+        id_name = f"{source_name}（{char_id}）"
+        note = ROLE_NOTES.get(char_id)
+        label = f"{source_name}（{note}）" if note else id_name if duplicate else source_name
         options[label] = (char_id, variant, template)
-    return options
+        if note:
+            aliases[id_name] = label
+            if not duplicate:
+                aliases[source_name] = label
+    return options, aliases
 
 
 @dataclass(frozen=True)
 class TemplateCatalog:
     options: dict[str, tuple[str, str, dict]]
     equipped: dict[str, str]
+    aliases: dict[str, str]
     default: str
     source_timestamp: int = field(compare=False)
     source_path: Path = field(compare=False)
 
+    def find(self, name):
+        return name if name in self.options else self.aliases.get(name)
+
     def resolve(self, name):
-        if name in self.options:
-            return name
+        exact = self.find(name)
+        if exact is not None:
+            return exact
         if name == "通用":
             return self.default
         return next((label for label in self.options if label.startswith(f"{name}-")), self.default)
@@ -157,15 +169,15 @@ def _load_catalog(path):
     templates = data["templates"]
     source = data.get("source")
     timestamp = source.get("commit_timestamp") if isinstance(source, dict) else None
-    options = _build_template_options(templates)
+    options, aliases = _build_template_options(templates)
     default = templates["default"]["default"]["name"]
     # Match the OKWW plugin's choice of the last variant for each character.
     equipped = {
-        label.partition("-")[0]: label
-        for label in options
+        template["name"].partition("-")[0]: label
+        for label, (_, _, template) in options.items()
         if label != default and "-" in label
     }
-    return TemplateCatalog(options, equipped, default, timestamp if type(timestamp) is int else 0, path)
+    return TemplateCatalog(options, equipped, aliases, default, timestamp if type(timestamp) is int else 0, path)
 
 
 def _load_current_catalog():
@@ -275,6 +287,11 @@ def tier_emphasis(name, rank):
     if sum(weights[:rank]) <= .50 * total:
         return -1
     return 0
+
+
+def find_template_name(template_name):
+    """Return a display name for an exact current or legacy template label."""
+    return _catalog.find(template_name)
 
 
 def resolve_template_name(template_name):
