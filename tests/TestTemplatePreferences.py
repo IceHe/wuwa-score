@@ -479,10 +479,16 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(window.forecast.get(), "")
             for mode in app.MODES:
                 canvas = window.overlay.canvas
-                window.overlay._paint(1600, 900, echo, window.score, "模板", mode=mode)
-                labels = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
-                self.assertTrue(any("达标" in line and "双暴" in line for line in labels))
-                self.assertFalse(any("概率" in line or "理论最高" in line for line in labels))
+                for points, result in ((41.23, "超出 6.23 分"), (35, "刚好达标"), (33.9, "还差 1.10 分")):
+                    score = replace(window.score, current_score=points, target=35)
+                    window.overlay._paint(1600, 900, echo, score, "模板", mode=mode)
+                    items = canvas.find_all()
+                    box = [i for i in items if canvas.type(i) == "rectangle"][-1]
+                    labels = [canvas.itemcget(i, "text") for i in items[items.index(box)+1:]]
+                    grade = app.score_grade(points)[0]
+                    self.assertEqual(labels[:2], [f"{points:.2f} 分 · {grade} · 双暴", f"目标 35 分 · {result}"])
+                    self.assertEqual(len(labels), 3 if mode == "详细" else 2)
+                    self.assertFalse(any("概率" in line or "理论最高" in line for line in labels))
             window.echo = replace(echo, review="复核中")
             window.render()
             self.assertIn("暂估", window.advice.get())
@@ -491,7 +497,7 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertIn("达标率", window.forecast.get())
             self.assertEqual(window.potential_title.cget("text"), "理论最高")
 
-    def test_unfinished_echo_keeps_summary_centered_on_details(self):
+    def test_summary_anchor_stays_fixed_from_details_through_enhancement(self):
         echo = Echo(3, (), (), anchors=(StatAnchor(.8, .3),))
         score = replace(calculate_echo_score(default_template(), 3, (), ()),
                         potential_score=6.88, potential_score_probability=1)
@@ -502,7 +508,12 @@ class TestTemplatePreferences(unittest.TestCase):
             merged = [i for i in lines if "理论最高" in overlay.canvas.itemcget(i, "text")]
             self.assertEqual(len(merged), 1)
             self.assertEqual(overlay.canvas.itemcget(merged[0], "text"), "理论最高分 6.88  概率 100.00%")
-            self.assertEqual(overlay.canvas.coords(merged[0])[0], 800)
+            self.assertEqual(overlay.canvas.coords(merged[0])[0], 704)
+            tuning = replace(echo, anchors=(StatAnchor(.13, .25),))
+            for panel, status in ((None, "正在分析新声骸…"), (replace(tuning, review="复核中"), None),
+                                  (tuning, None)):
+                overlay._paint(1600, 900, panel, score, "模板", status=status)
+                self.assertEqual(overlay.canvas.coords(overlay.canvas.find_all()[-1])[0], 704)
 
     def test_goal_changes_recalculate_and_survive_restart(self):
         with score_window() as window:

@@ -33,7 +33,7 @@ from .template_selector import TemplateSelector
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_PREFERENCES = ROOT / "cache" / "score-preferences.json"
 PROJECT_URL = "https://github.com/IceHe/wuwa-score"
-AUTHOR_URL = "https://space.bilibili.com/13378662"
+AUTHOR_URL = "https://wuwa.icehe.life/wuwa-score"
 
 
 def launch_after_exit():
@@ -81,7 +81,7 @@ class ScoreWindow:
         self.analyzing = False
         self.prefer_gpu = threading.Event()
 
-        root.title("wuwa-score · 声骸评分与抽数统计")
+        root.title("wuwa-score · 声骸评分")
         root.configure(background=BG)
         # Start between the two game panels so the window does not cover
         # the stats it needs to capture on a typical single-display setup.
@@ -229,6 +229,10 @@ class ScoreWindow:
         self.gpu_status = tk.StringVar(value="正在检测 GPU…")
         tk.Label(footer, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left")
         tk.Label(footer, textvariable=self.gpu_status, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="right")
+        ttk.Button(
+            footer, text="作者 IceHe何瀚清", style="Score.Link.TButton", cursor="hand2",
+            command=lambda: webbrowser.open_new_tab(AUTHOR_URL),
+        ).pack(side="left", expand=True)
         self.create_settings(switches)
 
         root.update_idletasks()
@@ -329,11 +333,6 @@ class ScoreWindow:
         pair(self.program_button, self.update_button, 1)
         credits = tk.Frame(content, background=BG)
         credits.pack(fill="x")
-        tk.Label(credits, text="作者", bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
-        ttk.Button(
-            credits, text="IceHe何瀚清", style="Score.Link.TButton", cursor="hand2",
-            command=lambda: webbrowser.open_new_tab(AUTHOR_URL),
-        ).pack(side="left", padx=(3, 0))
         ttk.Button(
             credits, text="GitHub ↗", style="Score.Link.TButton", cursor="hand2",
             command=lambda: webbrowser.open_new_tab(PROJECT_URL),

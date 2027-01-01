@@ -75,10 +75,9 @@ def advice_color(score):
 
 def final_summary(score):
     delta = round(score.current_score - score.target, 2)
-    result = f"达标 · 超出 {delta:.2f} 分" if delta > 0 else (
-        f"未达标 · 还差 {-delta:.2f} 分" if delta < 0 else "刚好达标")
-    crit = "双暴" if score.double_crit_probability == 1 else "无双暴"
-    return f"{result} · {crit}"
+    result = f"超出 {delta:.2f} 分" if delta > 0 else (
+        f"还差 {-delta:.2f} 分" if delta < 0 else "刚好达标")
+    return f"目标 {score.target:g} 分 · {result}"
 
 
 def score_grade(points, limits=DEFAULT_LIMITS):
@@ -320,6 +319,8 @@ class ScoreOverlay:
         summary = []
         if not review and mode != "极简":
             if done:
+                crit = "双暴" if score.double_crit_probability == 1 else "无双暴"
+                summary.append((f"{current} · {crit}", grade_color))
                 summary.append((final_summary(score), advice_color(score)))
             else:
                 summary.append((score.advice, advice_color(score)))
@@ -338,7 +339,8 @@ class ScoreOverlay:
         if mode != "详细":
             if not done and {"暴击", "暴击伤害"} <= {row.stat_name for row in echo.sub_rows}:
                 current += " · 双暴"
-            summary.insert(1 if mode == "标准" and not review else 0, (current, grade_color))
+            if not done or mode == "极简":
+                summary.insert(1 if mode == "标准" and not review else 0, (current, grade_color))
             self._paint_summary(width, height, summary, padding, beside_list)
             return
 
@@ -457,12 +459,12 @@ class ScoreOverlay:
                     badge(rank_x, y, str(rank), BACKGROUND, rank_face, 2, color)
 
     def _paint_summary(self, width, height, summary, padding, beside_list):
-        center = width // 2
+        # Keep one anchor across inventory, analysis and enhancement transitions.
+        center = round(width * .44)
         inset = padding * 2
         if beside_list:
             # At 1600x900 the stats end at x=558 and materials begin at x=853.
             # Keep both edges clear even as the probability or template changes.
-            center = round(width * .44)
             inset = padding
             available = 2 * (round(width * .525) - center) - 2 * inset
         # Fit each line independently. A long template or tied prediction
