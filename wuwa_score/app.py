@@ -12,6 +12,7 @@ import tempfile
 import threading
 from time import monotonic
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 import webbrowser
 
@@ -207,6 +208,19 @@ class ScoreWindow:
         self.tabs = ttk.Notebook(root, style="Score.TNotebook")
         self.tabs.grid(row=0, column=0, sticky="nsew", padx=14, pady=(10, 0))
         self.tabs.enable_traversal()
+        label_width = tkfont.Font(root=root, font=style.lookup(tab, "font")).measure("0" * 6)
+
+        def fit_tabs(event):
+            # Centre the strip over the notebook client, including its two-pixel border.
+            inset = 2
+            count = len(self.tabs.tabs())
+            width, extra = divmod(event.width - 2 * inset, count)
+            left, odd = divmod(max(0, width - label_width), 2)
+            style.configure("Score.TNotebook", tabmargins=(inset + extra // 2, 0, inset + extra - extra // 2, 0))
+            style.map(tab, padding=[("selected", (left, 7, left + odd, 7)),
+                                    ("!selected", (left, 7, left + odd, 7))])
+
+        self.tabs.bind("<Configure>", fit_tabs)
 
         def page(title):
             frame = tk.Frame(self.tabs, bg=BG, pady=8)
@@ -532,6 +546,7 @@ class ScoreWindow:
         tk.Label(self.about, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 9)).pack(pady=(0, 18))
         self.update_status = tk.StringVar()
         actions = self.section(self.about, "版本更新", self.update_status)
+        actions.configure(padx=12, pady=12)
         self.program_button = ttk.Button(actions, text="更新软件", style="Score.TButton",
                                          command=lambda: self.start_update("program"))
         self.update_button = ttk.Button(actions, text="更新角色评分模板", style="Score.TButton",
@@ -546,7 +561,7 @@ class ScoreWindow:
         self.template_message.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         self.template_message.grid_remove()
         credits = tk.Frame(self.about, background=BG)
-        credits.pack(fill="x")
+        credits.pack(fill="x", padx=8, pady=(8, 0))
         tk.Label(credits, text="作者", bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
         ttk.Button(credits, text="IceHe何瀚清", style="Score.Link.TButton", cursor="hand2",
                    command=lambda: webbrowser.open_new_tab(AUTHOR_URL)).pack(side="left")
