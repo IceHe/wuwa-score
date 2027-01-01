@@ -151,6 +151,11 @@ class TestTemplatePreferences(unittest.TestCase):
                 if count == 4:
                     self.assertIn("理论上限不足", window.advice.get())
                     self.assertIn("达标率 0.00%", window.forecast.get())
+                for label in window.detail_titles:
+                    card = label.master
+                    detail = card.grid_slaves(row=1, column=1)[0]
+                    score = card.grid_slaves(row=0, column=1)[0]
+                    self.assertEqual(detail.winfo_x(), score.winfo_x())
                 positions.add((panel.winfo_height(), window.rows.winfo_y()))
             self.assertEqual(len(positions), 1)
 
@@ -252,15 +257,17 @@ class TestTemplatePreferences(unittest.TestCase):
 
     def test_restore_switches_before_scanner_starts(self):
         with score_window() as window:
-            window.topmost.set(True)
-            window.toggle_topmost()
-            window.overlay_enabled.set(False)
-            window.toggle_overlay()
+            for button in (window.overlay_button, window.topmost_button):
+                self.assertEqual(button.winfo_toplevel(), window.settings)
+                self.assertTrue(button.instate(("selected",)))
+                button.invoke()
             window.gpu_selected.set(True)
             window.select_gpu()
         with score_window() as window:
-            self.assertTrue(window.root.attributes("-topmost"))
+            self.assertFalse(window.root.attributes("-topmost"))
             self.assertFalse(window.overlay_enabled.get())
+            self.assertFalse(window.topmost_button.instate(("selected",)))
+            self.assertFalse(window.overlay_button.instate(("selected",)))
             self.assertTrue(window.prefer_gpu.is_set())
 
     def test_gpu_default_waits_for_model_and_respects_explicit_cpu(self):

@@ -59,7 +59,7 @@ def load_template_preferences(path, switches=None):
 
 
 def save_template_preferences(path, template, auto_match, target, limits, *,
-                              topmost=False, overlay_enabled=True, prefer_gpu=True, window_position=None):
+                              topmost=True, overlay_enabled=True, prefer_gpu=True, window_position=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     content = json.dumps(dict(template=template, auto_match=auto_match, target=target,
                               grade_limits=limits, topmost=topmost, window_position=window_position,

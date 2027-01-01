@@ -112,7 +112,7 @@ class ScoreWindow:
         self.game = None
         self.score = None
         choices = template_names()
-        switches = dict(topmost=False, overlay_enabled=True, prefer_gpu=True)
+        switches = dict(topmost=True, overlay_enabled=True, prefer_gpu=True)
         (self.saved_template, self.auto_match, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         self.window_position = switches.get("window_position")
@@ -192,38 +192,23 @@ class ScoreWindow:
             controls, (AUTO_TEMPLATE, *choices), self.template_selection, self.select_template,
             on_missing=self.missing_template, font=(FONT, 9), style="Score.TCombobox",
         )
-        self.selector.grid(row=0, column=1, columnspan=2, sticky="ew")
+        self.selector.grid(row=0, column=1, sticky="ew")
         self.topmost = tk.BooleanVar(value=switches["topmost"])
         root.attributes("-topmost", self.topmost.get())
-        ttk.Checkbutton(
-            controls, style="Score.TCheckbutton", text="窗口置顶", variable=self.topmost,
-            command=self.toggle_topmost,
-        ).grid(row=1, column=2, padx=(8, 0), pady=(8, 0))
-
         self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
-        ttk.Checkbutton(
-            controls, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
-            command=self.toggle_overlay,
-        ).grid(row=1, column=0, sticky="w", pady=(8, 0))
 
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 4))
         scores.columnconfigure((0, 1), weight=1, uniform="scores")
-        self.current, self.current_label, self.grade, _ = self.score_card(scores, 0, "当前评分", ACCENT)
-        self.potential, _, _, self.potential_title = self.score_card(scores, 1, "理论最高", TEXT)
         self.double_crit = tk.StringVar(value="—")
         self.potential_probability = tk.StringVar(value="—")
-        self.detail_titles = []
-        for column, (title, variable) in enumerate((
-            ("双暴概率", self.double_crit), ("达成概率", self.potential_probability)
-        )):
-            detail = tk.Frame(scores, bg=PANEL, padx=8, pady=2)
-            detail.grid(row=1, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
-            label = tk.Label(detail, text=title, bg=PANEL, fg=MUTED, font=(FONT, 9))
-            label.pack(side="left")
-            self.detail_titles.append(label)
-            tk.Label(detail, textvariable=variable, bg=PANEL, fg=TEXT,
-                     font=(FONT, 9, "bold")).pack(side="right")
+        self.current, self.current_label, self.grade, _, double_crit_title = self.score_card(
+            scores, 0, "当前评分", ACCENT, "双暴概率", self.double_crit,
+        )
+        self.potential, _, _, self.potential_title, probability_title = self.score_card(
+            scores, 1, "理论最高", TEXT, "达成概率", self.potential_probability,
+        )
+        self.detail_titles = (double_crit_title, probability_title)
 
         goals = tk.Frame(scores, bg=PANEL, padx=8, pady=3)
         goals.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
@@ -452,9 +437,20 @@ class ScoreWindow:
         ttk.Button(goals, text="等级设置", style="Score.TButton", command=self.edit_grades).grid(
             row=0, column=1, sticky="e")
 
-        recognition = section("文字识别", self.gpu_status)
         style.configure("Panel.Score.TCheckbutton", background=PANEL)
         style.map("Panel.Score.TCheckbutton", background=[("active", PANEL)])
+        display = section("界面显示")
+        self.overlay_button = ttk.Checkbutton(
+            display, style="Panel.Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
+            command=self.toggle_overlay,
+        )
+        self.topmost_button = ttk.Checkbutton(
+            display, style="Panel.Score.TCheckbutton", text="窗口置顶", variable=self.topmost,
+            command=self.toggle_topmost,
+        )
+        pair(self.overlay_button, self.topmost_button, 1)
+
+        recognition = section("文字识别", self.gpu_status)
         self.gpu_button = ttk.Checkbutton(
             recognition, style="Panel.Score.TCheckbutton", text="优先使用 GPU",
             variable=self.gpu_selected, command=self.select_gpu, state="disabled",
@@ -485,19 +481,22 @@ class ScoreWindow:
         ).pack(side="right")
 
     @staticmethod
-    def score_card(parent, column, label, color):
+    def score_card(parent, column, label, color, detail_label, detail_value):
         card = tk.Frame(parent, background=PANEL, padx=8, pady=3)
         card.grid(row=0, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
-        header = tk.Frame(card, bg=PANEL)
-        header.pack(fill="x")
-        title = tk.Label(header, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9))
-        title.pack(side="left")
-        grade = tk.Label(header, bg=PANEL, font=(FONT, 10, "bold"))
-        grade.pack(side="right")
+        card.columnconfigure(1, weight=1)
+        title = tk.Label(card, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9))
+        title.grid(row=0, column=0, sticky="w")
         value = tk.StringVar(value="—")
-        number = tk.Label(header, textvariable=value, bg=PANEL, fg=color, font=(FONT, 17, "bold"))
-        number.pack(side="left", padx=(4, 0))
-        return value, number, grade, title
+        number = tk.Label(card, textvariable=value, bg=PANEL, fg=color, font=(FONT, 17, "bold"))
+        number.grid(row=0, column=1, sticky="w", padx=(4, 0))
+        grade = tk.Label(card, bg=PANEL, font=(FONT, 10, "bold"))
+        grade.grid(row=0, column=2, sticky="e")
+        detail_title = tk.Label(card, text=detail_label, bg=PANEL, fg=MUTED, font=(FONT, 9))
+        detail_title.grid(row=1, column=0, sticky="w", pady=(3, 0))
+        detail = tk.Label(card, textvariable=detail_value, bg=PANEL, fg=TEXT, font=(FONT, 9, "bold"))
+        detail.grid(row=1, column=1, columnspan=2, sticky="w", padx=(4, 0), pady=(3, 0))
+        return value, number, grade, title, detail_title
 
     def edit_grades(self):
         dialog = tk.Toplevel(self.settings, bg=BG, padx=16, pady=12)
