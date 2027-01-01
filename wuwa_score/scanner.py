@@ -143,7 +143,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
             publish(Update("暂时无法截取画面，正在重试"))
             return None
         if frame is None:
-            publish(Update("等待鸣潮切到前台"))
+            publish(Update("等待鸣潮切换到前台"))
         return frame
 
     def start_switch(game, *, keep_left=False):

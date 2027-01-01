@@ -123,6 +123,9 @@ class ScoreWindow:
         style.map("Score.Link.TButton", background=[("active", BG)],
                   foreground=[("active", TEXT)])
 
+        style.configure("Panel.Score.Link.TButton", background=PANEL)
+        style.map("Panel.Score.Link.TButton", background=[("active", PANEL)])
+
         content = tk.Frame(root, background=BG, padx=14, pady=12)
         content.grid(sticky="nsew")
         content.columnconfigure(0, weight=1)
@@ -151,9 +154,17 @@ class ScoreWindow:
             command=self.toggle_topmost,
         ).grid(row=1, column=2, padx=(8, 0), pady=(8, 0))
 
-        self.status = tk.StringVar(value="等待鸣潮切到前台")
-        tk.Label(controls, textvariable=self.status, bg=BG, fg=MUTED, font=(FONT, 9),
-                 anchor="w").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        display = tk.Frame(controls, bg=BG)
+        display.grid(row=1, column=0, columnspan=2, sticky="e", pady=(8, 0))
+        self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
+        ttk.Checkbutton(
+            display, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
+            command=self.toggle_overlay,
+        ).pack(side="left")
+        modes = ttk.Combobox(display, style="Score.TCombobox", values=MODES, state="readonly", width=5,
+                             textvariable=self.overlay_mode)
+        modes.pack(side="left", padx=(6, 0))
+        modes.bind("<<ComboboxSelected>>", lambda _: self.apply_template_preferences())
 
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 10))
@@ -210,32 +221,28 @@ class ScoreWindow:
         self.pull_panel = tk.Canvas(content, background=BG, width=1, height=1,
                                     highlightthickness=0)
         self.pull_panel.bind("<Configure>", self.draw_pulls)
-        footer = tk.Frame(content, background=BG)
-        footer.grid(row=4, column=0, sticky="ew", pady=(5, 0))
-        layout = tk.Frame(footer, bg=BG)
-        layout.pack(fill="x", pady=(6, 2))
-        self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
-        ttk.Checkbutton(
-            layout, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
-            command=self.toggle_overlay,
-        ).pack(side="left")
-        modes = ttk.Combobox(layout, style="Score.TCombobox", values=MODES, state="readonly", width=5,
-                             textvariable=self.overlay_mode)
-        modes.pack(side="left", padx=6)
-        modes.bind("<<ComboboxSelected>>", lambda _: self.apply_template_preferences())
-        self.restart_button = ttk.Button(layout, text="重启", style="Score.TButton", width=5,
-                                         command=self.restart)
-        self.restart_button.pack(side="right")
-        ttk.Button(layout, text="设置", style="Score.TButton", width=5,
-                   command=self.open_settings).pack(side="right", padx=(0, 6))
-        ttk.Button(layout, text="声骸分析", style="Score.TButton", width=8,
-                   command=self.open_analysis).pack(side="right", padx=6)
+        layout = tk.Frame(content, bg=BG)
+        layout.grid(row=4, column=0, sticky="ew", pady=(10, 8))
+        layout.columnconfigure((0, 1, 2), weight=1, uniform="actions")
+        ttk.Button(layout, text="声骸分析", style="Score.TButton",
+                   command=self.open_analysis).grid(row=0, column=0, sticky="ew")
+        ttk.Button(layout, text="设置", style="Score.TButton",
+                   command=self.open_settings).grid(row=0, column=1, sticky="ew", padx=6)
+        self.restart_button = ttk.Button(layout, text="重启", style="Score.TButton", command=self.restart)
+        self.restart_button.grid(row=0, column=2, sticky="ew")
+
+        footer = tk.Frame(content, bg=PANEL, padx=8, pady=3)
+        footer.grid(row=5, column=0, sticky="ew")
+        footer.columnconfigure(0, weight=1)
+        self.status = tk.StringVar(value="等待鸣潮切换到前台")
+        tk.Label(footer, textvariable=self.status, bg=PANEL, fg=MUTED, font=(FONT, 9),
+                 width=1, anchor="w").grid(row=0, column=0, sticky="ew")
+        self.update_notice = ttk.Button(footer, text="有新版本", style="Panel.Score.Link.TButton",
+                                        cursor="hand2", command=self.open_settings)
+        self.update_notice.grid(row=0, column=1, padx=(6, 0))
+        self.update_notice.grid_remove()
         self.version = tk.StringVar(value=build_label(ROOT))
         self.gpu_status = tk.StringVar(value="正在检测 GPU…")
-        ttk.Button(
-            footer, text="作者 IceHe何瀚清", style="Score.Link.TButton", cursor="hand2",
-            command=lambda: webbrowser.open_new_tab(AUTHOR_URL),
-        ).pack(side="left", expand=True)
         self.create_settings(switches)
 
         root.update_idletasks()
@@ -256,8 +263,10 @@ class ScoreWindow:
 
     def show_update_notice(self, available):
         self.update_available = available
-        self.root.title(self.base_title + (" · 有新版本" if available else ""))
-        self.program_button.configure(text="更新程序 ↑" if available else "更新程序")
+        if available:
+            self.update_notice.grid()
+        else:
+            self.update_notice.grid_remove()
 
     def missing_template(self, query):
         self.missing_query = query
@@ -349,7 +358,7 @@ class ScoreWindow:
 
         self.update_status = tk.StringVar()
         actions = section("版本更新", self.update_status)
-        self.program_button = ttk.Button(actions, text="更新程序", style="Score.TButton",
+        self.program_button = ttk.Button(actions, text="更新至最新版", style="Score.TButton",
                                          command=lambda: self.start_update("program"))
         self.update_button = ttk.Button(actions, text="更新角色评分模板", style="Score.TButton",
                                         command=lambda: self.start_update("templates"))
@@ -361,7 +370,10 @@ class ScoreWindow:
         self.template_message.grid_remove()
         credits = tk.Frame(content, background=BG)
         credits.pack(fill="x")
-        tk.Label(credits, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left")
+        tk.Label(credits, text="作者", bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
+        ttk.Button(credits, text="IceHe何瀚清", style="Score.Link.TButton", cursor="hand2",
+                   command=lambda: webbrowser.open_new_tab(AUTHOR_URL)).pack(side="left")
+        tk.Label(credits, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left", expand=True)
         ttk.Button(
             credits, text="GitHub ↗", style="Score.Link.TButton", cursor="hand2",
             command=lambda: webbrowser.open_new_tab(PROJECT_URL),
@@ -493,7 +505,7 @@ class ScoreWindow:
     def start_update(self, target):
         if self.update_job is not None or self.program_updated:
             return
-        title = "更新程序" if target == "program" else "更新角色评分模板"
+        title = "更新至最新版" if target == "program" else "更新角色评分模板"
         install_git = find_git() is None
         if install_git:
             approved = messagebox.askyesno(

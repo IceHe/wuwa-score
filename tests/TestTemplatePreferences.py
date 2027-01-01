@@ -61,8 +61,10 @@ class TestTemplatePreferences(unittest.TestCase):
             update.assert_called_once_with("templates")
             window.update_checks.put(window.version.get())
             window.poll()
-            self.assertIn("有新版本", window.root.title())
+            self.assertEqual(window.root.title(), window.base_title)
+            self.assertEqual(window.update_notice.winfo_manager(), "grid")
             window.show_update_notice(False)
+            self.assertFalse(window.update_notice.winfo_manager())
             self.assertEqual(window.root.title(), window.base_title)
 
     def test_compact_dashboard_and_settings(self):
@@ -118,7 +120,7 @@ class TestTemplatePreferences(unittest.TestCase):
                 process = Mock()
                 process.poll.return_value = 0
                 window.restart_button.state(["disabled"])
-                window.update_job = process, BytesIO(b"PROGRAM_UPDATED"), "program", "更新程序"
+                window.update_job = process, BytesIO(b"PROGRAM_UPDATED"), "program", "更新至最新版"
                 window.poll_update()
                 self.assertTrue(window.restart_button.instate(["!disabled"]))
                 self.assertEqual(restart.called, now)
