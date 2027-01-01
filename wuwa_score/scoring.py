@@ -456,7 +456,7 @@ def _forecast(candidates, slots, score_substat, current, target, main_score):
     if needed <= 0:
         advice = "已达标 · 建议保留"
     elif not chance:
-        advice = "建议停止 · 开满也达不到目标"
+        advice = "建议停止 · 理论上限不足"
     else:
         advice = "建议继续" if chance * 100 >= threshold * (1 - 1e-12) else "建议停止"
     return chance, expected, advice, threshold
@@ -588,22 +588,13 @@ def next_rolls(template_name, echo, target):
     return sorted(rolls, key=lambda roll: (-roll.mean, roll.name))
 
 
-def next_roll_hint(template_name, echo, score):
+def best_next_roll(template_name, echo, target):
     """Rank the next stat by success odds, mean gain, then crit rate."""
-    if echo.review or len(echo.sub_rows) >= 5:
-        return ""
-    rolls = next_rolls(template_name, echo, score.target)
-    if not rolls:
-        return ""
-    best = max(rolls, key=lambda roll: (
+    if echo.review:
+        return None
+    return max(next_rolls(template_name, echo, target), key=lambda roll: (
         round(roll.target_probability, 14), round(roll.mean, 12), roll.name == "暴击",
-    ))
-    if not best.maximum:
-        return "下一条无可加分词条"
-    hint = f"下条最佳 {best.name} · 平均 +{best.mean:.2f} 分"
-    if 0 < score.target_probability < 1:
-        hint += f" · 达标率 {format_rare_probability(best.target_probability)}"
-    return hint
+    ), default=None)
 
 
 def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40):

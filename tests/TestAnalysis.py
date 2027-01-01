@@ -34,29 +34,24 @@ class TestAnalysis(TestCase):
 
     def test_hint_prioritizes_conditional_odds_over_average_gain(self):
         echo = sample(4)
-        score = calculate_echo_score(default_template(), echo.cost, echo.main_rows, echo.sub_rows, target=35)
         rolls = [scoring.NextRoll("攻击%", 1, 10, 6, 1, .25),
                  scoring.NextRoll("共鸣技能", 3, 8, 5, 1, .3)]
         with patch.object(scoring, "next_rolls", return_value=rolls):
-            self.assertEqual(scoring.next_roll_hint(default_template(), echo, score),
-                             "下条最佳 共鸣技能 · 平均 +5.00 分 · 达标率 30.00%")
-            self.assertEqual(scoring.next_roll_hint(default_template(), sample(5), score), "")
-            self.assertNotIn("达标率", scoring.next_roll_hint(
-                default_template(), echo, replace(score, target_probability=0)))
+            self.assertEqual(scoring.best_next_roll(default_template(), echo, 35), rolls[1])
+        self.assertIsNone(scoring.best_next_roll(default_template(), sample(5), 35))
+        self.assertIsNone(scoring.best_next_roll(default_template(), replace(echo, review="复核中"), 35))
 
     def test_hint_favors_crit_rate_on_ties_and_uses_available_stats(self):
         template = default_template()
         for count, name in ((0, "暴击"), (1, "暴击伤害")):
             with self.subTest(count=count):
-                echo = sample(count)
-                score = calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows, target=35)
-                self.assertTrue(scoring.next_roll_hint(template, echo, score).startswith(f"下条最佳 {name} · "))
+                self.assertEqual(scoring.best_next_roll(template, sample(count), 35).name, name)
 
         crit_rate = scoring.NextRoll("暴击", 1, 10, 6, 1, .25)
         crit_damage = scoring.NextRoll("暴击伤害", 1, 10, 6, 1, .25)
         for better_damage in (replace(crit_damage, target_probability=.3), replace(crit_damage, mean=7)):
             with patch.object(scoring, "next_rolls", return_value=[crit_rate, better_damage]):
-                self.assertTrue(scoring.next_roll_hint(template, sample(0), score).startswith("下条最佳 暴击伤害 · "))
+                self.assertEqual(scoring.best_next_roll(template, sample(0), 35), better_damage)
 
     def test_next_rolls_reconstruct_overall_forecast(self):
         for count in range(5):

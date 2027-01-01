@@ -344,8 +344,6 @@ class ScoreOverlay:
             return
         done = not review and len(echo.sub_rows) == 5
         summary = list(warning)
-        if warning and gain and not review:
-            summary.append((gain, HIGH_TIER_COLOR))
         if not review and not warning:
             if done:
                 crit = "双暴" if score.double_crit_probability == 1 else "无双暴"
@@ -353,17 +351,16 @@ class ScoreOverlay:
                 summary.append((final_summary(score), advice_color(score)))
             else:
                 summary.append((f"{score.current_score:.2f} 分 · {score.advice}", advice_color(score)))
-            if gain:
-                summary.append((gain, HIGH_TIER_COLOR))
-            elif roll_hint and not done:
-                hint = roll_hint.partition(" · 达标率 ")[0]
-                summary.append((hint, TIER_COLOR))
             if not done:
                 summary.append((f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR))
                 probability = format_rare_probability(score.potential_score_probability).replace("%", " %")
                 summary.append((f"理论最高 {score.potential_score:.2f} 分 · 概率 {probability}",
                                 POTENTIAL_COLOR))
         summary.extend(pinned)
+        if gain and not review:
+            summary.append((gain, HIGH_TIER_COLOR))
+        elif roll_hint and not (review or warning or done):
+            summary.append((roll_hint, TIER_COLOR))
         badge_half = (line_height + 2) // 2
         self.regular_score = font.Font(root=self.canvas, family=FONT, size=-size, weight="normal")
         score_width = max(self.text_font.measure("00.00"), self.regular_score.measure("00.00"))

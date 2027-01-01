@@ -28,7 +28,7 @@ from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
     calculate_echo_score, default_template, format_rare_probability,
-    next_roll_hint, preview_score, reload_templates, substat_tier, tier_emphasis, template_names,
+    best_next_roll, preview_score, reload_templates, substat_tier, tier_emphasis, template_names,
 )
 from .template_selector import TemplateSelector
 
@@ -241,23 +241,11 @@ class ScoreWindow:
         self.goal_button.grid(row=1, column=1, sticky="e")
         self.roll_key = None
         self.roll_due = None
-        self.roll_hint = tk.StringVar()
+        self.roll_hint = ""
         self.cost = tk.StringVar(value="词条")
-        details = tk.Frame(content, bg=BG)
-        details.grid(row=3, column=0, sticky="ew", pady=(2, 0))
-        details.columnconfigure((0, 1), weight=1, uniform="details")
-        self.echo_name = tk.StringVar()
-        self.set_name = tk.StringVar()
-        for column, (label, value) in enumerate((("声骸种类", self.echo_name), ("声骸套装", self.set_name))):
-            field = tk.Frame(details, bg=BG)
-            field.grid(row=0, column=column, sticky="ew")
-            tk.Label(field, text=label, bg=BG, fg=MUTED, font=(FONT, 9), padx=5).pack(side="left")
-            tk.Label(field, textvariable=value, bg=BG, fg=TEXT, font=(FONT, 9), anchor="w",
-                     width=1).pack(side="left", fill="x", expand=True)
-
         self.rows = tk.Frame(content, bg=PANEL)
         self.rows.columnconfigure(0, weight=1)
-        for column, (title, width) in enumerate(zip((self.cost, "数值", "档位", "得分"), (156, 62, 45, 62))):
+        for column, (title, width) in enumerate(zip((self.cost, "数值", "档位", "得分"), (156, 62, 45, 76))):
             self.rows.columnconfigure(column, minsize=width)
             anchor = "w" if column == 0 else "center"
             heading = dict(textvariable=title) if column == 0 else dict(text=title)
@@ -277,10 +265,25 @@ class ScoreWindow:
                 cells.append(cell)
             self.cells.append(cells)
         # The seventh slot is free whenever another roll is possible.
-        self.roll_label = tk.Label(self.rows, textvariable=self.roll_hint, bg=PANEL, fg=MUTED,
-                                   anchor="w", padx=5, font=(FONT, 9))
-        self.roll_label.grid(row=8, column=0, columnspan=4, sticky="nsew")
-        self.rows.grid(row=4, column=0, sticky="new")
+        self.roll_cells = []
+        for column, span in ((0, 1), (1, 2), (3, 1)):
+            cell = tk.Label(self.rows, bg=PANEL, fg=MUTED, anchor="w" if column == 0 else "center",
+                            font=(FONT, 9), padx=5, bd=0)
+            cell.grid(row=8, column=column, columnspan=span, sticky="nsew")
+            self.roll_cells.append(cell)
+        self.rows.grid(row=3, column=0, sticky="new")
+
+        self.details = tk.Frame(content, bg=BG)
+        self.details.grid(row=4, column=0, sticky="new", pady=(2, 0))
+        self.details.columnconfigure((0, 1), weight=1, uniform="details")
+        self.echo_name = tk.StringVar()
+        self.set_name = tk.StringVar()
+        for column, (label, value) in enumerate((("声骸种类", self.echo_name), ("声骸套装", self.set_name))):
+            field = tk.Frame(self.details, bg=BG)
+            field.grid(row=0, column=column, sticky="ew")
+            tk.Label(field, text=label, bg=BG, fg=MUTED, font=(FONT, 9), padx=5).pack(side="left")
+            tk.Label(field, textvariable=value, bg=BG, fg=TEXT, font=(FONT, 9), anchor="w",
+                     width=1).pack(side="left", fill="x", expand=True)
         self.pull_panel = tk.Canvas(content, background=BG, width=1, height=1,
                                     highlightthickness=0)
         self.pull_panel.bind("<Configure>", self.draw_pulls)
@@ -834,7 +837,7 @@ class ScoreWindow:
         # Expensive conditional distributions can wait until the first score is visible.
         if self.roll_due is not None and monotonic() >= self.roll_due and not self.analyzing:
             self.roll_due = None
-            self.roll_hint.set(next_roll_hint(self.active_template, self.echo, self.score))
+            self.show_next_roll(best_next_roll(self.active_template, self.echo, self.score.target))
         self.refresh_overlay()
         self.poll_details()
         if painted and painted.echo and painted.started is not None and self.overlay.drawn is not None:
@@ -878,7 +881,7 @@ class ScoreWindow:
         elif self.score is not None:
             self.overlay.show(self.game, self.echo, self.score, self.overlay_template,
                               limits=self.limits, left_score=self.left_score,
-                              pinned_score=self.pinned_score, roll_hint=self.roll_hint.get())
+                              pinned_score=self.pinned_score, roll_hint=self.roll_hint)
         else:
             self.overlay.hide()
 
@@ -966,7 +969,21 @@ class ScoreWindow:
         if key != self.roll_key:
             self.roll_key = key
             self.roll_due = monotonic() + .15 if key else None
-            self.roll_hint.set("")
+            self.show_next_roll()
+
+    def show_next_roll(self, roll=None):
+        title = odds = gain = self.roll_hint = ""
+        if roll is not None:
+            if roll.maximum:
+                title = f"下条最佳 {roll.name}"
+                gain = f"平均 +{roll.mean:.2f}"
+                if 0 < self.score.target_probability < 1:
+                    odds = f"达标率 {format_rare_probability(roll.target_probability)}"
+                self.roll_hint = f"{title} · {gain} 分"
+            else:
+                title = self.roll_hint = "下一条无可加分词条"
+        for cell, text in zip(self.roll_cells, (title, odds, gain)):
+            cell.configure(text=text)
 
     def _render_current(self):
         if self.pulls is not None or not self.echo or self.echo.review or len(self.echo.sub_rows) >= 5:
@@ -983,10 +1000,12 @@ class ScoreWindow:
             for cell in cells:
                 cell.configure(text="")
         done = self.echo is not None and not self.echo.review and len(self.echo.sub_rows) == 5
-        if self.echo and len(self.echo.sub_rows) < 5 and not self.echo.review:
-            self.roll_label.grid()
-        else:
-            self.roll_label.grid_remove()
+        show_roll = self.echo and len(self.echo.sub_rows) < 5 and not self.echo.review
+        for cell in self.roll_cells:
+            if show_roll:
+                cell.grid()
+            else:
+                cell.grid_remove()
         self.potential_title.configure(text="目标分" if done else "理论最高")
         self.detail_titles[0].configure(text="双暴" if done else "双暴概率")
         self.detail_titles[1].configure(text="目标分差" if done else "达成概率")
