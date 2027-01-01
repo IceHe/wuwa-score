@@ -182,6 +182,7 @@ class TestTemplatePreferences(unittest.TestCase):
                 window.render()
                 window.root.update()
                 panel = window.forecast_label.master
+                self.assertEqual(window.forecast_label.cget("font"), window.advice_label.cget("font"))
                 self.assertLessEqual(window.advice_label.winfo_y() + window.advice_label.winfo_height(),
                                      window.forecast_label.winfo_y())
                 self.assertLessEqual(window.advice_label.winfo_reqwidth(), window.advice_label.winfo_width())
@@ -833,7 +834,7 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertTrue(window.roll_name.cget("text"))
             self.assertNotEqual(title.cget("bg"), name_cell.cget("bg"))
             self.assertEqual(window.roll_name.cget("bg"), gain.cget("bg"))
-            self.assertTrue(odds.cget("text").startswith("达标率 "))
+            self.assertRegex(odds.cget("text"), r"^开出后达标 (\d+(\.\d+)?%|1/\d+[千万亿]?)$")
             self.assertTrue(gain.cget("text").startswith("中位值 +"))
             for prediction, stat in zip((title, odds, gain), (name_cell, value_cell, score_cell)):
                 self.assertEqual(prediction.winfo_x(), stat.winfo_x())

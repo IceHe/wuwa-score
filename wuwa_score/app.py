@@ -220,11 +220,12 @@ class ScoreWindow:
         goals.columnconfigure(0, weight=1)
         self.forecast = tk.StringVar(value=f"目标 {self.target:g} 分")
         self.advice = tk.StringVar()
+        goal_font = (FONT, 9, "bold")
         self.advice_label = tk.Label(goals, textvariable=self.advice, bg=PANEL, fg=ACCENT, anchor="w",
-                                     font=(FONT, 10, "bold"))
+                                     font=goal_font)
         self.advice_label.grid(row=0, column=0, columnspan=2, sticky="ew")
         self.forecast_label = tk.Label(goals, textvariable=self.forecast, bg=PANEL, fg=TEXT,
-                                       font=(FONT, 9, "bold"))
+                                       font=goal_font)
         self.forecast_label.grid(row=1, column=0, sticky="w")
         self.goal_button = ttk.Button(goals, text="调整目标", style="Score.TButton", width=8,
                                       command=self.open_settings)
@@ -265,7 +266,7 @@ class ScoreWindow:
         self.roll_name = tk.Label(self.roll_title, bg=prediction_bg, fg=ACCENT,
                                   font=(FONT, 9, "bold"), padx=0, bd=0)
         self.roll_name.pack(side="left")
-        self.roll_odds = tk.Label(self.rows, bg=prediction_bg, fg=MUTED, font=(FONT, 9), padx=4, bd=0)
+        self.roll_odds = tk.Label(self.rows, bg=prediction_bg, fg=MUTED, font=(FONT, 8), padx=4, bd=0)
         self.roll_odds.grid(row=8, column=1, columnspan=2, sticky="nsew", pady=(1, 0))
         self.roll_gain = tk.Label(self.rows, bg=prediction_bg, fg=ACCENT, font=(FONT, 9, "bold"), padx=4, bd=0)
         self.roll_gain.grid(row=8, column=3, sticky="nsew", pady=(1, 0))
@@ -1008,7 +1009,7 @@ class ScoreWindow:
             caption, name = "下条最佳", roll.name
             gain = f"中位值 +{roll.median:.2f}"
             if 0 < self.score.target_probability < 1:
-                odds = f"达标率 {format_rare_probability(roll.target_probability)}"
+                odds = f"开出后达标 {format_rare_probability(roll.target_probability)}"
             self.roll_hint = f"{caption} {name} · {gain} 分"
         self.roll_caption.configure(text=caption)
         self.roll_name.configure(text=name)
