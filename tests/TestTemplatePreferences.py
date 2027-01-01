@@ -19,6 +19,8 @@ def score_window(template=None):
     try:
         yield app.ScoreWindow(root, template, SimpleQueue())
     finally:
+        for timer in root.tk.call("after", "info"):
+            root.after_cancel(timer)
         root.destroy()
 
 
@@ -137,15 +139,49 @@ class TestTemplatePreferences(unittest.TestCase):
         from io import BytesIO
         from unittest.mock import Mock
         for now in (True, False):
-            with score_window() as window, patch.object(app.messagebox, "askyesno", return_value=now), \
-                    patch.object(window, "restart") as restart:
+            with score_window() as window, patch.object(window, "restart") as restart:
                 process = Mock()
                 process.poll.return_value = 0
                 window.restart_button.state(["disabled"])
                 window.update_job = process, BytesIO(b"PROGRAM_UPDATED"), "program", "更新至最新版"
                 window.poll_update()
                 self.assertTrue(window.restart_button.instate(["!disabled"]))
+                dialog = window.root.grab_current()
+                self.assertEqual(dialog.title(), "重启生效")
+                buttons = dialog.winfo_children()[-1].winfo_children()
+                self.assertEqual(str(buttons[0].cget("default")), "active")
+                buttons[0 if now else 1].invoke()
                 self.assertEqual(restart.called, now)
+                self.assertIsNone(window.root.grab_current())
+
+    def test_topmost_propagates_to_owned_dialogs(self):
+        with score_window() as window:
+            window.root.deiconify()
+            window.topmost.set(True)
+            window.toggle_topmost()
+            window.root.update()
+            for _ in range(2):
+                window.open_settings()
+                window.root.update()
+                self.assertTrue(window.settings.attributes("-topmost"))
+                window.settings.withdraw()
+            window.open_settings()
+            window.open_analysis()
+            window.root.update_idletasks()
+            window.edit_grades()
+            grades = window.root.grab_current()
+            for enabled in (True, False, True):
+                window.topmost.set(enabled)
+                window.toggle_topmost()
+                window.root.update_idletasks()
+                for child in (window.root, window.settings, window.analysis.window, grades):
+                    self.assertEqual(bool(child.attributes("-topmost")), enabled)
+            window.prompt_restart()
+            dialog = window.root.grab_current()
+            window.root.update_idletasks()
+            self.assertTrue(dialog.attributes("-topmost"))
+            dialog.winfo_children()[-1].winfo_children()[1].invoke()
+            self.assertEqual(window.root.grab_current(), grades)
 
     def test_restore_switches_before_scanner_starts(self):
         with score_window() as window:

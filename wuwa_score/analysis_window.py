@@ -32,6 +32,7 @@ class AnalysisWindow:
         self.window = win = tk.Toplevel(owner.root, bg=BG)
         win.title("声骸分析 · wuwa-score")
         win.transient(owner.root)
+        win.attributes("-topmost", owner.topmost.get())
         win.protocol("WM_DELETE_WINDOW", self.close)
         win.bind("<Escape>", lambda _: self.close())
         win.minsize(540, 420)

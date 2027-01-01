@@ -328,6 +328,7 @@ class ScoreWindow:
             y = self.root.winfo_rooty() + (self.root.winfo_height() - self.settings.winfo_reqheight()) // 2
             self.settings.geometry(f"+{x}+{y}")
         self.settings.deiconify()
+        self.settings.attributes("-topmost", self.topmost.get())
         self.settings.lift()
         self.target_entry.focus_set()
         self.target_entry.selection_range(0, "end")
@@ -440,6 +441,7 @@ class ScoreWindow:
         dialog = tk.Toplevel(self.settings, bg=BG, padx=16, pady=12)
         dialog.title("等级设置")
         dialog.transient(self.settings)
+        dialog.attributes("-topmost", self.topmost.get())
         dialog.resizable(False, False)
         tk.Label(dialog, text="各等级最低分（0–50）", bg=BG, fg=TEXT).grid(columnspan=2)
         inputs = []
@@ -489,7 +491,16 @@ class ScoreWindow:
         self.settings.withdraw()
 
     def toggle_topmost(self):
-        self.root.attributes("-topmost", self.topmost.get())
+        def apply(window):
+            window.attributes("-topmost", self.topmost.get())
+            for child in window.winfo_children():
+                # Only owned dialogs follow this switch. The game overlay is independent.
+                if isinstance(child, tk.Toplevel) and child.transient():
+                    apply(child)
+                    if child.winfo_viewable():
+                        child.lift(window)
+
+        apply(self.root)
         self.save_preferences()
 
     def toggle_overlay(self):
@@ -531,6 +542,49 @@ class ScoreWindow:
             self.gpu_button.state(["disabled"])
             self.gpu_status.set("GPU 不可用 · 使用 CPU")
 
+    def dialog_parent(self):
+        return self.root.grab_current() or (self.settings if self.settings.winfo_viewable() else self.root)
+
+    def prompt_restart(self):
+        parent = self.dialog_parent()
+        previous = self.root.grab_current()
+        dialog = tk.Toplevel(parent, bg=BG, padx=18, pady=16)
+        dialog.title("重启生效")
+        dialog.transient(parent)
+        dialog.attributes("-topmost", self.topmost.get())
+        dialog.resizable(False, False)
+        tk.Label(dialog, text="程序已更新，重启后生效", bg=BG, fg=TEXT,
+                 font=(FONT, 11, "bold")).pack(anchor="w")
+        tk.Label(dialog, text="也可以稍后点击主窗口的「重启」。", bg=BG, fg=MUTED,
+                 font=(FONT, 9)).pack(anchor="w", pady=(6, 14))
+
+        def dismiss():
+            dialog.destroy()
+            if previous and previous.winfo_exists():
+                previous.grab_set()
+
+        def restart_now():
+            dismiss()
+            self.restart()
+
+        buttons = tk.Frame(dialog, bg=BG)
+        buttons.pack(fill="x")
+        primary = ttk.Button(buttons, text="立即重启", style="Apply.Score.TButton",
+                             default="active", command=restart_now)
+        primary.pack(side="right")
+        later = ttk.Button(buttons, text="稍后重启", style="Score.TButton", command=dismiss)
+        later.pack(side="right", padx=(0, 8))
+        dialog.protocol("WM_DELETE_WINDOW", dismiss)
+        dialog.bind("<Escape>", lambda _: dismiss())
+        dialog.bind("<Return>", lambda _: later.invoke() if dialog.focus_get() == later else primary.invoke())
+        dialog.update_idletasks()
+        x = parent.winfo_rootx() + (parent.winfo_width() - dialog.winfo_reqwidth()) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - dialog.winfo_reqheight()) // 2
+        dialog.geometry(f"+{x}+{y}")
+        dialog.lift()
+        dialog.grab_set()
+        primary.focus_set()
+
     def restart(self):
         if self.update_job is not None or self.restart_button.instate(["disabled"]):
             return
@@ -539,7 +593,7 @@ class ScoreWindow:
             launch_after_exit()
         except OSError as error:
             self.restart_button.state(["!disabled"])
-            messagebox.showerror("重启失败", str(error), parent=self.root)
+            messagebox.showerror("重启失败", str(error), parent=self.dialog_parent())
             return
         self.restarting = True
         self.root.destroy()
@@ -554,7 +608,7 @@ class ScoreWindow:
                 title,
                 "更新需要 Git。是否下载并安装便携版 Git？\n\n"
                 "Git 会安装在本项目目录内，下载约 40 MB，通常无需管理员权限。安装完成后会继续更新。",
-                parent=self.root,
+                parent=self.dialog_parent(),
             )
             if not approved:
                 self.update_status.set("已取消更新")
@@ -602,9 +656,7 @@ class ScoreWindow:
         self.program_updated = code == 0 and target == "program" and details.endswith("PROGRAM_UPDATED")
         if self.program_updated:
             self.update_status.set("已更新 · 请重启")
-            if messagebox.askyesno(title, "程序已更新，是否立即重启？\n也可以稍后点击主窗口的「重启」。",
-                                   parent=self.settings if self.settings.winfo_viewable() else self.root):
-                self.restart()
+            self.prompt_restart()
             return
         self.program_button.state(["!disabled"])
         self.update_button.state(["!disabled"])
@@ -642,7 +694,7 @@ class ScoreWindow:
 
     def show_update_error(self, title, details):
         self.update_status.set("更新失败")
-        messagebox.showerror(title, details, parent=self.root)
+        messagebox.showerror(title, details, parent=self.dialog_parent())
 
     def poll(self):
         while not self.update_checks.empty():
