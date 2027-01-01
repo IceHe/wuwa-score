@@ -27,7 +27,7 @@ from .preferences import (DEFAULT_LIMITS, load_template_preferences, parse_targe
 from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
-    calculate_echo_score, default_template, format_probability, format_target_probability,
+    calculate_echo_score, default_template, format_rare_probability,
     next_roll_hint, preview_score, reload_templates, substat_tier, tier_emphasis, template_names,
 )
 from .template_selector import TemplateSelector
@@ -1036,15 +1036,16 @@ class ScoreWindow:
         else:
             self.schedule_prediction(None if score.main_warning else
                                      (template, echo.cost, echo.main_rows, echo.sub_rows, self.target))
-            self.forecast.set(f"≥ {score.target:g} 分  ·  达标率 {format_target_probability(score.target_probability)}")
+            self.forecast.set(f"≥ {score.target:g} 分  ·  达标率 {format_rare_probability(score.target_probability)}")
             if score.main_warning:
                 self.forecast_label.grid_remove()
                 self.advice.set(score.advice)
             else:
-                self.advice.set(score.advice.partition(" · ")[0])
+                advice = score.advice.partition(" · ")[0]
+                self.advice.set(f"{score.current_score:.2f} 分 · {advice}")
             self.potential.set(f"{score.potential_score:.2f}")
             self.double_crit.set(f"{score.double_crit_probability:.2%}")
-            self.potential_probability.set(format_probability(score.potential_score_probability))
+            self.potential_probability.set(format_rare_probability(score.potential_score_probability))
         self.score = score
         grade, color = score_grade(score.current_score, self.limits)
         self.grade.configure(text=grade, fg=color)

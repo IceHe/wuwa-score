@@ -370,6 +370,12 @@ def format_target_probability(probability):
     return format_probability(probability)
 
 
+def format_rare_probability(probability):
+    if 0 < probability < .01:
+        return f"1/{round(1 / probability)}"
+    return format_probability(probability)
+
+
 def format_probability(probability):
     if 0 < probability < 0.00001:
         return "< 0.001%"
@@ -587,9 +593,9 @@ def next_roll_hint(template_name, echo, score):
             and math.isclose(roll.mean, best.mean)
             and math.isclose(roll.target_probability, best.target_probability) for roll in rolls):
         name = "暴击或暴伤"
-    hint = f"下条最佳：{name} · 平均 +{best.mean:.2f} 分"
+    hint = f"下条 {name} 最佳 · 平均 +{best.mean:.2f} 分"
     if 0 < score.target_probability < 1:
-        hint += f" · 达标率 {format_target_probability(best.target_probability)}"
+        hint += f" · 达标率 {format_rare_probability(best.target_probability)}"
     return hint
 
 

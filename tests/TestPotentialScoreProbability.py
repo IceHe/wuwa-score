@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from wuwa_score.recognition import StatRow
-from wuwa_score.scoring import calculate_echo_score, format_probability
+from wuwa_score.scoring import calculate_echo_score, format_probability, format_rare_probability
 
 
 class TestPotentialScoreProbability(unittest.TestCase):
@@ -110,6 +110,12 @@ class TestPotentialScoreProbability(unittest.TestCase):
         expected = .03 ** 2 * (3 / 103) ** 3 / math.comb(13, 5)
         self.assertAlmostEqual(expected, score.potential_score_probability, places=16)
         self.assertEqual("< 0.001%", format_probability(score.potential_score_probability))
+
+    def test_rare_probability_displays_one_in_n(self):
+        for probability, label in ((0, "0.00%"), (.01, "1.00%"), (.02, "2.00%"),
+                                   (.0099, "1/101"), (.008412648, "1/119"), (.000001, "1/1000000")):
+            with self.subTest(probability=probability):
+                self.assertEqual(format_rare_probability(probability), label)
 
     def test_probability_display_at_threshold(self):
         self.assertEqual("0.00%", format_probability(0))

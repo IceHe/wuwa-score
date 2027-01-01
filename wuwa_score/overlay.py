@@ -8,7 +8,7 @@ from time import monotonic
 
 from .convene import PULL_COST
 from .preferences import DEFAULT_LIMITS
-from .scoring import format_probability, format_target_probability, substat_tier, tier_emphasis
+from .scoring import format_rare_probability, substat_tier, tier_emphasis
 
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -352,8 +352,7 @@ class ScoreOverlay:
                 summary.append((f"{current} · {crit}", grade_color))
                 summary.append((final_summary(score), advice_color(score)))
             else:
-                summary.append((score.advice, advice_color(score)))
-                summary.append((f"≥ {score.target:g} 分 · 达标率 {format_target_probability(score.target_probability)}", WHITE))
+                summary.append((f"{score.current_score:.2f} 分 · {score.advice}", advice_color(score)))
             if gain:
                 summary.append((gain, HIGH_TIER_COLOR))
             elif roll_hint and not done:
@@ -361,8 +360,8 @@ class ScoreOverlay:
                 summary.append((hint, TIER_COLOR))
             if not done:
                 summary.append((f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR))
-                probability = format_probability(score.potential_score_probability).removesuffix("%")
-                summary.append((f"理论最高 {score.potential_score:.2f} 分 · 概率 {probability} %",
+                probability = format_rare_probability(score.potential_score_probability).replace("%", " %")
+                summary.append((f"理论最高 {score.potential_score:.2f} 分 · 概率 {probability}",
                                 POTENTIAL_COLOR))
         summary.extend(pinned)
         badge_half = (line_height + 2) // 2
