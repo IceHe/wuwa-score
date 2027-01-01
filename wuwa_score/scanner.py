@@ -8,7 +8,7 @@ import time
 import threading
 from pathlib import Path
 
-from .capture import GameWindow, capture_game
+from .capture import ClientCapture, GameWindow, capture_game
 from .convene import ConveneReader, Pulls
 from .recognition import Echo
 from .review import CHECKING, Review, provisional, review_status
@@ -149,14 +149,17 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
         started = time.perf_counter()
         try:
             watch = SlotWatch(updates, sequence)
-            if capture is capture_game:
+            client = ClientCapture() if capture is capture_game else None
+            if client is not None:
                 threading.Thread(target=watch.run, daemon=True, name="Echo slot").start()
             try:
-                _scan_session(updates, stop, capture, prefer_gpu, sequence, watch)
+                _scan_session(updates, stop, client or capture, prefer_gpu, sequence, watch)
             finally:
                 with watch.lock:
                     watch.target = None
                     watch.closed.set()
+                if client is not None:
+                    client.close()
             return
         except Exception:
             if time.perf_counter() - started >= 30:
@@ -278,6 +281,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
                 from .ocr import (EchoReader, _selected_card, comparison_icons_visible, echo_identity_changed,
                                   echo_panel_changed, echo_panel_signature, material_preview)
                 reader = EchoReader(gpu_model) if gpu_active else EchoReader()
+                reader.slot_changed = watch.changed
                 if not gpu_active:
                     cpu_model = reader.model
                 # Load takes longer than one scan. Discard the pre-load frame.
@@ -394,11 +398,13 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
                             quick_probes -= 1
                             stop.wait(.032 if quick_probes >= 8 else .070)
                         else:
-                            if watch.target is None or capture is not capture_game:
+                            if watch.target is None or not isinstance(capture, ClientCapture):
                                 stop.wait(_watch_interval(stable_since))
                             else:
                                 watch.changed.wait(_watch_interval(stable_since))
                         continue
+            if watch.changed.is_set():
+                continue
             review = None
             equipped_names = reader.equipped_names
             reference = scored.echo if scored is not None else None
@@ -407,6 +413,9 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
                 started = tick
             echo = reader.read(image, prefer_tuning=prefer_tuning, reference=reference)
             timings.end("read_gpu" if gpu_active else "read_cpu", tick)
+            if watch.changed.is_set():
+                reader.equipped_names = equipped_names
+                continue
             signature = echo_panel_signature(image, echo) if echo is not None else None
         except Exception:
             if gpu_active and reader is not None:

@@ -4,7 +4,7 @@ import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
 
-from PIL import ImageGrab
+from PIL import Image, ImageGrab
 
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -73,3 +73,41 @@ def capture_game():
     if foreground_game() != game:
         return None
     return image, game
+
+
+class ClientCapture:
+    """Copy only the game client, reusing the scanner thread's GDI resources."""
+
+    def __init__(self):
+        self.screen = None
+        self.disabled = False
+
+    def close(self):
+        if self.screen is not None:
+            self.screen.close()
+            self.screen = None
+
+    def __call__(self):
+        if self.disabled:
+            return capture_game()
+        game = foreground_game()
+        if game is None:
+            return None
+        try:
+            from mss import MSS
+            from mss.exception import ScreenShotError
+        except ImportError:
+            self.disabled = True
+            return capture_game()
+        try:
+            if self.screen is None:
+                self.screen = MSS()
+            shot = self.screen.grab(game.bounds)
+            image = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        except (ScreenShotError, OSError, RuntimeError, ValueError):
+            self.disabled = True
+            self.close()
+            return capture_game()
+        if foreground_game() == game:
+            return image, game
+        return None

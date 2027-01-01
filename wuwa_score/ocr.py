@@ -57,11 +57,18 @@ def _stat_columns(width, height, echo):
             value_right - layout_width * 0.052, min(width, value_right + layout_width * 0.012))
 
 
-def _text_signature(image, region):
+def _text_signature(image, region, *, white_text=False):
     crop = image.crop(tuple(round(coordinate) for coordinate in region))
     scale = 900 / image.height
     size = (max(1, round(crop.width * scale)), max(1, round(crop.height * scale)))
-    pixels = np.asarray(crop.convert("L").resize(size, Image.Resampling.BILINEAR))
+    if white_text and crop.mode == "RGB":
+        # The model can shine through the translucent stat rows. White
+        # glyphs are bright in every channel, unlike the moving color below.
+        red, green, blue = cv2.split(np.asarray(crop))
+        gray = Image.fromarray(cv2.min(cv2.min(red, green), blue))
+    else:
+        gray = crop.convert("L")
+    pixels = np.asarray(gray.resize(size, Image.Resampling.BILINEAR))
     contrast = pixels - cv2.erode(pixels, None)
     return pixels, (pixels >= 155) & (contrast >= 30)
 
@@ -80,7 +87,7 @@ def slot_bounds(width, height):
 
 
 def equipped_slot(strip):
-    pixels = np.asarray(strip.resize((70, 505), Image.Resampling.BILINEAR))
+    pixels = np.asarray(strip.resize((70, 505), Image.Resampling.BILINEAR).convert("RGB"))
     red, green, blue = pixels[_arc_y, _arc_x, :3].astype(np.int16).transpose(3, 0, 1, 2)
     gold = (red > 165) & (green > 150) & (red - blue > 18)
     matches = np.flatnonzero(gold.any(axis=2).sum(axis=1) >= 27)
@@ -227,7 +234,8 @@ def echo_panel_signature(image, echo, *, secondary=False):
         box = echo.title
         title = _text_signature(image, (box.x * width, box.y * height,
                                         box.right * width, (box.y + box.height) * height))
-    stats = tuple(_text_signature(image, region) for region in regions)
+    stats = tuple(_text_signature(image, region, white_text=not tuning and i < len(regions) - 2)
+                  for i, region in enumerate(regions))
     left_count = 0
     if echo.comparison_left is not None:
         left = echo_panel_signature(image, echo.comparison_left, secondary=True)
@@ -296,6 +304,7 @@ def _mask_stat_columns(panel, width, height, origin, reference):
 
 
 class EchoReader:
+    slot_changed = None
     _left_cache = None
     fast_enabled = False
 
@@ -402,6 +411,8 @@ class EchoReader:
                 if echo is not None:
                     self.grid_hits += 1
                     self.panel_seen = True
+            if self.slot_changed is not None and self.slot_changed.is_set():
+                return None
             if echo is None and reference is not None and tuning == (reference.anchors[0].left < 0.5):
                 masked = _mask_stat_columns(panel, width, height, origin, reference)
                 echo = self._read_panel(masked, width, height, origin_x=origin, tuning=tuning,
@@ -438,6 +449,8 @@ class EchoReader:
                                                      scale=max(1, 720 / image.height))}
 
     def _read_panel(self, panel, width, height, *, origin_x, tuning, reference=None, side=None, compact_allowed=True):
+        if self.slot_changed is not None and self.slot_changed.is_set():
+            return None
         # Downsample only the active crop. Keep original pixels for local retries.
         scale = min(1., 1080 / height)
         region = None
@@ -456,6 +469,8 @@ class EchoReader:
                     boxes = [replace(box, x=(x + box.x * crop.width) / panel.width,
                                      right=(x + box.right * crop.width) / panel.width) for box in boxes]
         if not compact:
+            if self.slot_changed is not None and self.slot_changed.is_set():
+                return None
             boxes = self._read_boxes(("panel", side or tuning), panel, height, scale=scale)
             region = stat_region(boxes, tuning=tuning)
         if region is None or region[1] <= region[0]:

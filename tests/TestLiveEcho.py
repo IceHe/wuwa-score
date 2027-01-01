@@ -78,7 +78,7 @@ class TestLiveEcho(unittest.TestCase):
         ImageDraw.Draw(second).ellipse((57, 310, 127, 380), outline="#f5ea9c", width=3)
         changed = first.copy()
         ImageDraw.Draw(changed).rectangle((1450, 199, 1460, 212), fill="white")
-        frames = [first, first, first, changed, changed, second, second]
+        frames = [first, first, first, changed, second, second]
         updates = queue.SimpleQueue()
         sequence = count(1)
         watch = SlotWatch(updates, sequence)
@@ -159,6 +159,15 @@ class TestLiveEcho(unittest.TestCase):
         reader.read.assert_called_once()
         self.assertEqual(events[-1].echo, echo)
         self.assertFalse(any(event.analyzing for event in events))
+
+    def test_colored_model_behind_stat_label_does_not_hide_white_text_changes(self):
+        first, echo = sample(10)
+        before = echo_panel_signature(first, echo)
+        draw = ImageDraw.Draw(first)
+        draw.rectangle((1290, 198, 1330, 215), fill="#ffdd44")
+        self.assertFalse(echo_panel_changed(before, echo_panel_signature(first, echo)))
+        draw.rectangle((1295, 198, 1303, 215), fill="#eeeeee")
+        self.assertTrue(echo_panel_changed(before, echo_panel_signature(first, echo)))
 
     def test_bright_motion_between_columns_does_not_invalidate_the_panel(self):
         first, echo = sample(10, card=170)

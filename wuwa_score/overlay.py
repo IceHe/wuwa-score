@@ -371,6 +371,10 @@ class ScoreOverlay:
         tier_width = self.text_font.measure("8档")
         badge_width = score_width + tier_width + padding * 3
         stat_left = round(min(anchor.left for anchor in echo.anchors) * width)
+        if stat_left > width / 2:
+            # COST starts left of the stat labels. Keep our own badges out
+            # of the detail crop even when the desktop capture includes them.
+            stat_left = min(stat_left, width - round(.223 * min(width, height * 16 / 9)))
         badge_right = max(badge_width + 2, stat_left - padding)
 
         current_width = self.text_font.measure(current) + padding * 2
