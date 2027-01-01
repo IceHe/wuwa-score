@@ -326,8 +326,6 @@ class ScoreOverlay:
         grade, grade_color = score_grade(score.current_score, limits)
         current = f"{score.current_score:.2f} 分 · {grade}"
         review = echo.review if isinstance(echo.review, str) else ""
-        if review:
-            current += f" · 暂估{review}"
         pinned = []
         if pinned_score is not None:
             delta = difference(score.current_score, pinned_score.current_score)

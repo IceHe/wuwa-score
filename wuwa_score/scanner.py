@@ -386,6 +386,15 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
                         if review is not None:
                             tick = timings.start()
                             candidate = review.step(None if preview else image, reader.model)
+                            if retried_review and not preview and review_status(candidate) == UNCERTAIN:
+                                # A stale row crop can fail repeatedly. Require a full, independently
+                                # confident read of the same stats before removing the warning.
+                                saved_names = reader.equipped_names
+                                fresh = provisional(reader.read(image, prefer_tuning=prefer_tuning, reference=None))
+                                if fresh and not review_status(fresh) and _echo_values(fresh) == _echo_values(candidate):
+                                    candidate = fresh
+                                else:
+                                    reader.equipped_names = saved_names
                             timings.end("review", tick)
                             latest = take_frame()
                             if latest is None or latest[1] != game:

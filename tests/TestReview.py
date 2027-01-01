@@ -105,6 +105,25 @@ class TestReview(unittest.TestCase):
         self.assertEqual(reader.read.call_count, 2)
         self.assertIsNone(reader.read.call_args.kwargs["reference"])
 
+    def test_full_read_after_failed_crops_requires_matching_values(self):
+        panel = example()
+        confirmed = replace(panel, confidences=(1.,)*3)
+        changed = replace(confirmed, sub_rows=(StatRow("暴击", 8.7, "8.7%"),))
+        for fresh, expected in ((confirmed, ""), (changed, UNCERTAIN), (panel, UNCERTAIN)):
+            with self.subTest(fresh=fresh):
+                frames = [frame()] * 18
+                queue = SimpleQueue()
+                game = GameWindow(1, (0, 0, 1600, 900))
+                reader = Mock(equipped_names=(), panel_seen=True)
+                reader.read.side_effect = [panel, fresh]
+                reader.model.text_recognizer.return_value = []
+                with patch("wuwa_score.ocr.EchoReader", return_value=reader), patch(
+                        "wuwa_score.scanner.time.monotonic", side_effect=lambda: 20 - len(frames)):
+                    scan_live(queue, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(), game))
+                events = [queue.get_nowait() for _ in range(queue.qsize())]
+                self.assertEqual([e.echo.review for e in events if e.echo][-1], expected)
+                self.assertEqual(reader.read.call_count, 2)
+
     def test_retry_uncertain_on_stable_panel(self):
         frames = [frame()] * 14
         queue = SimpleQueue()
