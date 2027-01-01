@@ -73,7 +73,7 @@ class TestPotentialScoreProbability(unittest.TestCase):
 
     def test_target_boundaries(self):
         self.assertIn("已达标", self.score({}, target=0).advice)
-        self.assertIn("理论最高不足", self.score({}, target=.01).advice)
+        self.assertIn("开满也达不到目标", self.score({}, target=.01).advice)
         done = self.score({}, "攻击%", "生命%", "防御%", "暴击", "共鸣效率")
         self.assertEqual(done.target_probability, 0)
         self.assertIn("已调谐完", done.advice)

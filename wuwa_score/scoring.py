@@ -456,7 +456,7 @@ def _forecast(candidates, slots, score_substat, current, target, main_score):
     if needed <= 0:
         advice = "已达标 · 建议保留"
     elif not chance:
-        advice = "建议停止 · 理论最高不足"
+        advice = "建议停止 · 开满也达不到目标"
     else:
         advice = "建议继续" if chance * 100 >= threshold * (1 - 1e-12) else "建议停止"
     return chance, expected, advice, threshold
@@ -589,22 +589,18 @@ def next_rolls(template_name, echo, target):
 
 
 def next_roll_hint(template_name, echo, score):
-    """Show one best conditional outcome, breaking ties by mean score gain."""
+    """Rank the next stat by success odds, mean gain, then crit rate."""
     if echo.review or len(echo.sub_rows) >= 5:
         return ""
     rolls = next_rolls(template_name, echo, score.target)
     if not rolls:
         return ""
-    best = max(rolls, key=lambda roll: (round(roll.target_probability, 14), roll.mean))
+    best = max(rolls, key=lambda roll: (
+        round(roll.target_probability, 14), round(roll.mean, 12), roll.name == "暴击",
+    ))
     if not best.maximum:
         return "下一条无可加分词条"
-    name = best.name
-    if name in ("暴击", "暴击伤害") and any(
-            roll.name in ("暴击", "暴击伤害") and roll.name != name
-            and math.isclose(roll.mean, best.mean)
-            and math.isclose(roll.target_probability, best.target_probability) for roll in rolls):
-        name = "暴击或暴伤"
-    hint = f"下条 {name} 最佳 · 平均 +{best.mean:.2f} 分"
+    hint = f"下条最佳 {best.name} · 平均 +{best.mean:.2f} 分"
     if 0 < score.target_probability < 1:
         hint += f" · 达标率 {format_rare_probability(best.target_probability)}"
     return hint

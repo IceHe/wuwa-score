@@ -232,13 +232,13 @@ class ScoreWindow:
         self.advice = tk.StringVar()
         self.advice_label = tk.Label(goals, textvariable=self.advice, bg=PANEL, fg=ACCENT, anchor="w",
                                      font=(FONT, 10, "bold"))
-        self.advice_label.grid(row=0, column=0, sticky="w")
+        self.advice_label.grid(row=0, column=0, columnspan=2, sticky="ew")
         self.forecast_label = tk.Label(goals, textvariable=self.forecast, bg=PANEL, fg=TEXT,
                                        font=(FONT, 9, "bold"))
-        self.forecast_label.grid(row=0, column=1, padx=4)
+        self.forecast_label.grid(row=1, column=0, sticky="w")
         self.goal_button = ttk.Button(goals, text="调整目标", style="Score.TButton", width=8,
                                       command=self.open_settings)
-        self.goal_button.grid(row=0, column=2)
+        self.goal_button.grid(row=1, column=1, sticky="e")
         self.roll_key = None
         self.roll_due = None
         self.roll_hint = tk.StringVar()
@@ -987,12 +987,6 @@ class ScoreWindow:
             self.roll_label.grid()
         else:
             self.roll_label.grid_remove()
-        if self.echo is None:
-            self.forecast_label.grid(column=0, sticky="w")
-        elif done or self.echo.review:
-            self.forecast_label.grid_remove()
-        else:
-            self.forecast_label.grid(column=1, sticky="")
         self.potential_title.configure(text="目标分" if done else "理论最高")
         self.detail_titles[0].configure(text="双暴" if done else "双暴概率")
         self.detail_titles[1].configure(text="目标分差" if done else "达成概率")
@@ -1023,8 +1017,9 @@ class ScoreWindow:
         self.left_score = self.score_panel(template, left, preview=True) if left else None
         self.advice_label.configure(fg=CAUTION_COLOR if echo.review else advice_color(score))
         if echo.review:
-            for variable in (self.potential, self.double_crit, self.potential_probability, self.forecast):
+            for variable in (self.potential, self.double_crit, self.potential_probability):
                 variable.set("—")
+            self.forecast.set("")
             self.advice.set(f"主词条疑似无效 · {echo.review}" if score.main_warning else "暂估 · " + echo.review)
         elif done:
             self.forecast.set("")
@@ -1035,13 +1030,13 @@ class ScoreWindow:
         else:
             self.schedule_prediction(None if score.main_warning else
                                      (template, echo.cost, echo.main_rows, echo.sub_rows, self.target))
-            self.forecast.set(f"≥ {score.target:g} 分  ·  达标率 {format_rare_probability(score.target_probability)}")
             if score.main_warning:
-                self.forecast_label.grid_remove()
+                self.forecast.set("")
                 self.advice.set(score.advice)
             else:
-                advice = score.advice.partition(" · ")[0]
-                self.advice.set(f"{score.current_score:.2f} 分 · {advice}")
+                probability = format_rare_probability(score.target_probability)
+                self.forecast.set(f"≥ {score.target:g} 分  ·  达标率 {probability}")
+                self.advice.set(f"{score.current_score:.2f} 分 · {score.advice}")
             self.potential.set(f"{score.potential_score:.2f}")
             self.double_crit.set(f"{score.double_crit_probability:.2%}")
             self.potential_probability.set(format_rare_probability(score.potential_score_probability))
