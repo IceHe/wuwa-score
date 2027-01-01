@@ -541,7 +541,9 @@ class ScoreWindow:
         self.gpu_button.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
     def create_about(self):
-        tk.Label(self.about, text="wuwa-score", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack(pady=(18, 0))
+        self.about_logo = tk.PhotoImage(master=self.about, file=str(ROOT / "wuwa_score" / "about-logo.png"))
+        tk.Label(self.about, image=self.about_logo, bg=BG, bd=0).pack(pady=(18, 8))
+        tk.Label(self.about, text="wuwa-score", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack()
         tk.Label(self.about, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 9)).pack(pady=(0, 18))
         self.update_status = tk.StringVar()
         actions = self.section(self.about, "版本更新", self.update_status)
