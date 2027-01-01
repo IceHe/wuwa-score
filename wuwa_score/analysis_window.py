@@ -9,6 +9,16 @@ from .scoring import (current_points, double_crit_target_probability, format_pro
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 
 
+RATE_GROUPS = {
+    "攻击% / 生命%": ("攻击%", "生命%"),
+    "伤害加成": ("普攻", "重击", "共鸣技能", "共鸣解放"),
+}
+RATE_TABS = tuple(dict.fromkeys(
+    next((title for title, stats in RATE_GROUPS.items() if stat in stats), stat)
+    for stat in SUBSTAT_TIERS
+))
+
+
 def comparison_rows(reference, baseline, echo, score):
     """Match main stats by slot and substats by name, regardless of roll order."""
     def entries(item, result):
@@ -64,13 +74,13 @@ class AnalysisWindow:
         frame.pack(fill="both", expand=True, padx=16)
         self.table_frame = frame
         self.rate_tabs = tk.Frame(frame, bg=BG)
-        self.stat = next(iter(SUBSTAT_TIERS))
-        for name in SUBSTAT_TIERS:
+        self.stat = RATE_TABS[0]
+        for name in RATE_TABS:
             button = tk.Button(self.rate_tabs, text=name, bg=PANEL, fg=TEXT, relief="flat", bd=0,
                                activebackground=ACCENT, activeforeground=BG, cursor="hand2",
                                font=(FONT, 9), padx=8, pady=1, command=lambda stat=name: self.show_rates(stat))
             button.pack(fill="both", expand=True, padx=(0, 8), pady=(0, 1))
-        self.table = tree = ttk.Treeview(frame, show="headings", height=14, selectmode="browse")
+        self.table = tree = ttk.Treeview(frame, show="headings", height=10, selectmode="browse")
         scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
@@ -129,9 +139,11 @@ class AnalysisWindow:
         for button in self.rate_tabs.winfo_children():
             selected = button["text"] == name
             button.configure(bg=ACCENT if selected else PANEL, fg=BG if selected else TEXT)
+        stats = RATE_GROUPS.get(name, (name,))
+        name = stats[0]
         rates = tier_rates(name)
         self.title.set("副词条档位出率")
-        self.summary.set(f"已抽中{name}时，各档位的出现概率")
+        self.summary.set(f"已抽中{'、'.join(stats)}时，各档位的出现概率")
         self.columns(("档位", "数值", "出率"), (100, 180, 180))
         self.table.delete(*self.table.get_children())
         for index, (value, chance) in enumerate(rates, 1):
