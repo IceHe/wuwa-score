@@ -165,6 +165,11 @@ Tcl()
 EchoReader().read(Image.new('RGB', (640, 360)))
 '@
     Invoke-CheckedPython @('-E', '-c', $smokeTest)
+    try {
+        & (Join-Path $PSScriptRoot 'shortcut.ps1')
+    } catch {
+        Write-Warning "Cannot create shortcut: $($_.Exception.Message)"
+    }
     Write-Host 'Installation complete. Double-click start.cmd to launch wuwa-score.'
 } catch {
     [Console]::Error.WriteLine("Installation failed: $($_.Exception.Message)")

@@ -53,6 +53,7 @@ def launch_after_exit():
 class ScoreWindow:
     def __init__(self, root, template, updates):
         self.root = root
+        root.iconbitmap(default=str(ROOT / "wuwa_score" / "wuwa-score.ico"))
         self.updates = updates
         self.last_sequence = 0
         self.quick_polls = 0
@@ -816,7 +817,10 @@ class ScoreWindow:
 
 
 def run(template):
+    import ctypes
+
     enable_dpi_awareness()
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("IceHe.WuwaScore")
     root = tk.Tk()
     updates = queue.SimpleQueue()
     stop = threading.Event()
