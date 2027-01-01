@@ -1,10 +1,11 @@
 """Optional live Echo analysis. Keep all player data in memory."""
 import tkinter as tk
+import webbrowser
 from tkinter import ttk
 
 from .overlay import difference, score_grade
 from .scoring import (current_points, double_crit_target_probability, format_probability, format_target_probability,
-                      next_rolls, rank_templates)
+                      next_rolls, rank_templates, SUBSTAT_TIERS, tier_rates)
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 
 
@@ -43,9 +44,17 @@ class AnalysisWindow:
                  anchor="w").pack(fill="x", padx=16, pady=(14, 9))
         bar = tk.Frame(win, bg=BG)
         bar.pack(fill="x", padx=16)
+        self.rate_bar = tk.Frame(win, bg=BG)
+        self.stat = ttk.Combobox(self.rate_bar, values=tuple(SUBSTAT_TIERS), state="readonly", width=12)
+        self.stat.current(0)
+        self.stat.pack(side="left")
+        self.stat.bind("<<ComboboxSelected>>", lambda _: self.show_rates())
+        tk.Button(self.rate_bar, text="视频参考 · 鸣潮副词条概率详解 ↗", bg=BG, fg=ACCENT,
+                  relief="flat", cursor="hand2", font=(FONT, 9, "underline"),
+                  command=lambda: webbrowser.open_new_tab("https://b23.tv/wY1SAOX")).pack(side="right")
         self.tabs = []
-        for i, name in enumerate(("角色排行", "下一条调谐", "固定对比", "最近浏览")):
-            button = tk.Button(bar, text=name, relief="flat", bd=0, padx=12, pady=5,
+        for i, name in enumerate(("角色排行", "下一条调谐", "固定对比", "最近浏览", "档位出率")):
+            button = tk.Button(bar, text=name, relief="flat", bd=0, padx=8, pady=5,
                                activebackground=ACCENT, activeforeground=BG, cursor="hand2",
                                font=(FONT, 9), command=lambda index=i: self.switch(index))
             button.pack(side="left", padx=(0, 4))
@@ -57,6 +66,7 @@ class AnalysisWindow:
                  anchor="w").pack(fill="x", padx=16, pady=10)
         frame = tk.Frame(win, bg=PANEL)
         frame.pack(fill="both", expand=True, padx=16)
+        self.table_frame = frame
         self.table = tree = ttk.Treeview(frame, show="headings", height=14, selectmode="browse")
         scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scroll.set)
@@ -106,7 +116,29 @@ class AnalysisWindow:
             self.table.heading(name, text=name, anchor="center")
             self.table.column(name, width=width, anchor="center")
 
+    def show_rates(self):
+        name = self.stat.get()
+        rates = tier_rates(name)
+        self.title.set("副词条档位出率")
+        self.summary.set(f"已抽中{name}时，各档位的出现概率")
+        self.columns(("档位", "数值", "出率"), (100, 180, 180))
+        self.table.delete(*self.table.get_children())
+        for index, (value, chance) in enumerate(rates, 1):
+            label = str(int(value)) if name in ("攻击", "防御", "生命") else f"{value:.1f}%"
+            self.table.insert("", "end", values=(f"{index}档", label, f"{chance:.4%}"),
+                              tags=("gain",) if index == len(rates) else ())
+        self.note.set("调谐与频整使用相同的档位分布。表中概率按已抽中的副词条计算。")
+
     def refresh(self):
+        if self.index == 4:
+            if not self.rate_bar.winfo_manager():
+                self.pin.pack_forget()
+                self.clear.pack_forget()
+                self.rate_bar.pack(before=self.table_frame, fill="x", padx=16, pady=(0, 8))
+                self.show_rates()
+            return
+        self.rate_bar.pack_forget()
+        self.pin.pack(side="right")
         app = self.owner
         self.table.delete(*self.table.get_children())
         self.pin.configure(text="取消固定" if app.pinned else "固定当前",

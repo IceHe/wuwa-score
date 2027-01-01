@@ -222,6 +222,13 @@ def template_names():
     return list(_catalog.options)
 
 
+def tier_rates(name):
+    weights = _SUBSTAT_TIER_WEIGHTS[name]
+    total = sum(weights)
+    return tuple((value, weight / total)
+                 for value, weight in zip(SUBSTAT_TIERS[name], weights, strict=True))
+
+
 def substat_tier(stat_name, value):
     """Return ``(tier, total_tiers)`` for the closest in-game roll value."""
     tiers = SUBSTAT_TIERS.get(stat_name)
