@@ -39,7 +39,7 @@ class TestAnalysis(TestCase):
                  scoring.NextRoll("共鸣技能", 3, 8, 5, 1, .3)]
         with patch.object(scoring, "next_rolls", return_value=rolls):
             self.assertEqual(scoring.next_roll_hint(default_template(), echo, score),
-                             "下条若出共鸣技能 · 平均 +5.00 分 · 达标率 30.00%")
+                             "下条最佳：共鸣技能 · 平均 +5.00 分 · 达标率 30.00%")
             self.assertEqual(scoring.next_roll_hint(default_template(), sample(5), score), "")
             self.assertNotIn("达标率", scoring.next_roll_hint(
                 default_template(), echo, replace(score, target_probability=0)))

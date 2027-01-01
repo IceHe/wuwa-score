@@ -357,7 +357,7 @@ class ScoreOverlay:
             if gain:
                 summary.append((gain, HIGH_TIER_COLOR))
             elif roll_hint and not done:
-                hint = roll_hint.partition(" · 达标率 ")[0].replace("下条若出", "下条最好", 1)
+                hint = roll_hint.partition(" · 达标率 ")[0]
                 summary.append((hint, TIER_COLOR))
             if not done:
                 summary.append((f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR))

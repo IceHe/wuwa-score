@@ -587,7 +587,7 @@ def next_roll_hint(template_name, echo, score):
             and math.isclose(roll.mean, best.mean)
             and math.isclose(roll.target_probability, best.target_probability) for roll in rolls):
         name = "暴击或暴伤"
-    hint = f"下条若出{name} · 平均 +{best.mean:.2f} 分"
+    hint = f"下条最佳：{name} · 平均 +{best.mean:.2f} 分"
     if 0 < score.target_probability < 1:
         hint += f" · 达标率 {format_target_probability(best.target_probability)}"
     return hint
