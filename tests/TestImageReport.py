@@ -18,8 +18,6 @@ class TestImageReport(unittest.TestCase):
         self.assertEqual(report["threshold_mode"], "auto")
         self.assertAlmostEqual(report["threshold"], report["left"]["score"]["threshold_percent"] * .8)
         self.assertGreater(report["threshold"], 0)
-        fixed = main.image_report(echo, threshold=20, detailed=False)
-        self.assertEqual((fixed["threshold_mode"], fixed["threshold"]), ("fixed", 20))
 
     def test_report_uses_one_template_and_no_equipment_context(self):
         left = Echo(3, (), (), equipped_names=("露西",))
@@ -47,7 +45,7 @@ class TestImageReport(unittest.TestCase):
 
     def test_reject_invalid_goals_before_running_ocr(self):
         for args in (["--json"], ["--image", "test.png", "--target", "nan"],
-                     ["--image", "test.png", "--threshold", "101"]):
+                     ["--image", "test.png", "--threshold", "1"]):
             with patch("sys.argv", ["main.py", *args]), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as ex:
                 main.main()
             self.assertEqual(ex.exception.code, 2)

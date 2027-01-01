@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import sys
 
-from wuwa_score.preferences import parse_goals
+from wuwa_score.preferences import parse_target
 from wuwa_score.scoring import (
     double_crit_target_probability, next_rolls, rank_templates,
     calculate_echo_score, default_template, format_probability, format_target_probability, format_template_label,
@@ -23,18 +23,18 @@ def _panel_report(echo, score):
     }
 
 
-def image_report(echo, template=None, *, target=40, threshold=None, detailed=True):
+def image_report(echo, template=None, *, target=40, detailed=True):
     matched = echo.equipped_template if template is None else None
     name = template or matched or default_template()
     label = format_template_label(name, automatic=matched is not None, user_specified=template is not None)
 
     def evaluate(item):
         return calculate_echo_score(name, item.cost, item.main_rows, item.sub_rows,
-                                    target=target, threshold=threshold)
+                                    target=target)
 
     score = evaluate(echo)
     report = dict(template=name, label=label, threshold=score.threshold_percent,
-                  threshold_mode="auto" if threshold is None else "fixed", current=_panel_report(echo, score),
+                  threshold_mode="auto", current=_panel_report(echo, score),
                   comparison_pending=echo.comparison_pending)
     if echo.comparison_left:
         left = evaluate(echo.comparison_left)
@@ -47,7 +47,7 @@ def image_report(echo, template=None, *, target=40, threshold=None, detailed=Tru
     return report
 
 
-def score_image(path, template, *, target=40, threshold=None, json_output=False):
+def score_image(path, template, *, target=40, json_output=False):
     # Keep third-party startup messages out of machine-readable stdout.
     with redirect_stdout(sys.stderr):
         from PIL import Image
@@ -58,7 +58,7 @@ def score_image(path, template, *, target=40, threshold=None, json_output=False)
     if echo is None:
         print("未识别到完整的声骸面板。", file=sys.stderr)
         return 1
-    report = image_report(echo, template, target=target, threshold=threshold, detailed=json_output)
+    report = image_report(echo, template, target=target, detailed=json_output)
     if json_output:
         print(json.dumps(report, ensure_ascii=True, allow_nan=False))
         return 0
@@ -85,20 +85,18 @@ def main():
     parser.add_argument("--template", metavar="NAME", help="实时评分的备用模板，或截图评分的指定模板")
     parser.add_argument("--json", action="store_true", help="输出截图分析 JSON，包含排行、调谐预测和双栏分差")
     parser.add_argument("--target", type=float, help="截图目标分（默认 40）")
-    parser.add_argument("--threshold", type=float, help="截图继续门槛百分比（默认自动）")
     args = parser.parse_args()
-    if args.image is None and (args.json or args.target is not None or args.threshold is not None):
-        parser.error("--json、--target 和 --threshold 需要配合 --image 使用")
+    if args.image is None and (args.json or args.target is not None):
+        parser.error("--json 和 --target 需要配合 --image 使用")
     if args.template is not None and args.template not in template_names():
         parser.error(f"未知的评分模板：{args.template}")
     if args.image:
         try:
-            target, threshold = parse_goals(40 if args.target is None else args.target,
-                                            args.threshold)
+            target = parse_target(40 if args.target is None else args.target)
         except ValueError:
-            parser.error("目标分范围为 0–50，继续门槛范围为 0–100%。")
+            parser.error("目标分范围为 0–50。")
         try:
-            return score_image(args.image, args.template, target=target, threshold=threshold, json_output=args.json)
+            return score_image(args.image, args.template, target=target, json_output=args.json)
         except OSError as error:
             parser.error(f"无法打开截图：{error}")
     if sys.platform != "win32":

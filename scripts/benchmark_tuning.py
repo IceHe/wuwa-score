@@ -6,8 +6,22 @@ from itertools import combinations
 import numpy as np
 
 from wuwa_score.recognition import StatRow
-from wuwa_score.scoring import (AUTO_FACTOR, SUBSTAT_TIERS, _SUBSTAT_TIER_WEIGHTS, _score_rows,
+from wuwa_score.scoring import (AUTO_FACTORS, SUBSTAT_TIERS, _SUBSTAT_TIER_WEIGHTS, _score_rows,
                                 _selected_template, default_template)
+
+
+# Cumulative tube XP, rounded to 500. Failed pieces are recycled.
+XP = (0, 4500, 16500, 40000, 79500, 143000)
+OLD = (.20, .16, .12, .08, .04)
+
+
+def resources(wins, losses):
+    # Per successful piece, including all failed starts before the first win.
+    def net(cost, refund):
+        return sum(cost[i] * (won + lost * (1 - refund))
+                   for i, (won, lost) in enumerate(zip(wins, losses, strict=True))) / sum(wins)
+
+    return 1 / sum(wins), net(range(0, 51, 10), .30), net(XP, .75)
 
 
 def benchmark(template, cost, primary, target):
@@ -40,26 +54,36 @@ def benchmark(template, cost, primary, target):
                     prob[gain:] += future[:len(prob)-gain] * weight
             prob /= len(rolls) - size
     base = chances[frozenset()][gap]
-    print(f"{cost} COST, fresh {base:.6%}")
+    print(f"{template} {cost} COST {primary} target={target} fresh={base:.6%}", flush=True)
     if not base:
         return
-    # Propagate only paths that survive every earlier decision.
-    for factor in (0, .1, AUTO_FACTOR, .25, .5, 1, "20%"):
+    costs = {}
+    for label, factors in [
+        ("possible", (0,) * 5), ("old", OLD),
+        ("auto", AUTO_FACTORS),
+        ("higher", (.20, .16, .12, .16, .20)),
+        ("strict", (.20, .16, .12, .20, .25)),
+    ]:
         initial = np.zeros_like(done)
         initial[gap] = 1
         paths = {frozenset(): initial}
-        wins = attempts = 0
-        for size in range(5):
-            cutoff = .2 if factor == "20%" else base * factor * (5 - size) / 5
+        wins, losses = np.zeros(6), np.zeros(6)
+        for size, factor in enumerate(factors):
+            cutoff = base * factor
             following = {}
             for used, mass in paths.items():
-                wins += mass[0]
+                wins[size] += mass[0]
                 mass[0] = 0
                 prob = chances[used]
-                mass[(prob <= 0) | (prob < cutoff * (1 - 1e-12))] = 0
+                stop = (prob <= 0) | (prob < cutoff * (1 - 1e-12))
+                losses[size] += mass[stop].sum()
+                mass[stop] = 0
                 if not mass.any():
                     continue
-                attempts += mass.sum()
+                if size == 4:
+                    wins[5] += mass @ prob
+                    losses[5] += mass @ (1 - prob)
+                    continue
                 mass /= len(rolls) - size
                 for name in rolls.keys() - used:
                     child = used | {name}
@@ -70,16 +94,42 @@ def benchmark(template, cost, primary, target):
                         out[0] += mass[:gain+1].sum() * weight
                         out[1:len(out)-gain] += mass[gain+1:] * weight
             paths = following
-        wins += sum(mass[0] for mass in paths.values())
-        if factor == 0:
-            np.testing.assert_allclose(wins, base, rtol=1e-10, atol=0)
-        print(f"factor={factor} retained={wins/base:.3%} rolls={attempts:.4f}")
+        np.testing.assert_allclose(sum(wins) + sum(losses), 1, atol=1e-10, rtol=0)
+        if label == "possible":
+            np.testing.assert_allclose(sum(wins), base, rtol=1e-10, atol=0)
+        echoes, tuners, xp = costs[label] = resources(wins, losses)
+        print(f"{label} retained={sum(wins)/base:.3%} echoes={echoes:.2f} tuners={tuners:.2f} xp={xp:.0f}", flush=True)
+
+
+    return costs
+
+
+def suite():
+    changes = []
+    for template in ("通用", "安娜-通用", "弗洛洛-通用"):
+        for target in (30, 35, 40, 45):
+            for cost, primary in MAINS:
+                costs = benchmark(template, cost, primary, target)
+                if costs:
+                    changes.append([np.array(costs[label]) / costs["old"] - 1
+                                    for label in ("auto", "higher", "strict")])
+    for label, values in zip(("auto", "higher", "strict"), np.array(changes).transpose(1, 0, 2), strict=True):
+        echoes, tuners, xp = values.mean(axis=0)
+        print(f"{label} n={len(values)} echoes={echoes:+.3%} tuners={tuners:+.3%} xp={xp:+.3%} "
+              f"max_echo_increase={values[:, 0].max():.3%} xp_saved={sum(values[:, 2] < -1e-10)}")
+
+
+MAINS = [(1, "攻击%"), (3, "热熔伤害加成"), (4, "暴击")]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", type=float, default=40)
     parser.add_argument("--template", default=default_template())
+    parser.add_argument("--suite", action="store_true", help="Compare 36 predefined scenarios")
     args = parser.parse_args()
-    for cost, primary in [(1, "攻击%"), (3, "热熔伤害加成"), (4, "暴击")]:
-        benchmark(args.template, cost, primary, args.target)
+    if args.suite:
+        suite()
+    else:
+        for cost, primary in MAINS:
+            benchmark(args.template, cost, primary, args.target)

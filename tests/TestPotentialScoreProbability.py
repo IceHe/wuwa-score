@@ -32,18 +32,37 @@ class TestPotentialScoreProbability(unittest.TestCase):
         self.assertEqual(promising.threshold_percent, weak.threshold_percent)
         self.assertIn("建议继续", promising.advice)
         self.assertIn("建议停止", weak.advice)
-        self.assertIn("建议继续", evaluate(defense, hp, threshold=0).advice)
-        self.assertIn("建议停止", evaluate(defense, crit, threshold=20).advice)
         self.assertLess(evaluate(target=45).threshold_percent, fresh.threshold_percent)
         self.assertIn("建议继续", evaluate(target=45).advice)
 
+    def test_late_roll_cutoffs_track_fresh_odds(self):
+        weights = {"暴击": 1}
+        fresh = self.score(weights, target=9.9).target_probability
+        stats = ("攻击%", "共鸣效率", "生命%", "防御%")
+        for count, factor in enumerate((.20, .16, .12, .12, .16)):
+            result = self.score(weights, *stats[:count], target=9.9)
+            self.assertAlmostEqual(result.threshold_percent, fresh * 100 * factor)
+
+    def test_expensive_final_stages_can_stop_even_with_possible_target(self):
+        main = (StatRow("暴击", 22, ""), StatRow("攻击", 150, ""))
+        rows = (StatRow("防御%", 10, ""), StatRow("生命%", 7.9, ""), StatRow("防御", 60, ""))
+        result = calculate_echo_score("通用", 4, main, rows, target=30)
+        self.assertAlmostEqual(result.target_probability * 100, 1.0009493)
+        self.assertAlmostEqual(result.threshold_percent, 1.2470453)
+        self.assertEqual(result.advice, "建议停止")
+
+    def test_simulation_refunds_only_failed_pieces(self):
+        from scripts.benchmark_tuning import resources
+        # One failed +5 for each successful +10.
+        self.assertEqual(resources([0, 0, .5], [0, .5, 0]), (2, 27, 17625))
+
     def test_target_uses_all_qualifying_tiers_and_threshold(self):
         existing = ("攻击%", "共鸣效率", "生命%", "防御%")
-        result = self.score({"暴击": 1}, *existing, target=9.9, threshold=1)
+        result = self.score({"暴击": 1}, *existing, target=9.9)
         self.assertAlmostEqual(result.target_probability, .06 / 9)
-        self.assertIn("建议停止", result.advice)
+        self.assertIn("建议继续", result.advice)
         self.assertEqual(result.expected_score, round((6.9 * 210 + 8.7 * 72 + 10.2 * 18) / 300 / 9, 2))
-        result = self.score({"暴击": 1}, *existing, target=6.3, threshold=10)
+        result = self.score({"暴击": 1}, *existing, target=6.3)
         self.assertAlmostEqual(result.target_probability, 1 / 9)
         self.assertIn("建议继续", result.advice)
 
@@ -54,7 +73,7 @@ class TestPotentialScoreProbability(unittest.TestCase):
 
     def test_target_boundaries(self):
         self.assertIn("已达标", self.score({}, target=0).advice)
-        self.assertIn("理论最高不足", self.score({}, target=.01, threshold=0).advice)
+        self.assertIn("理论最高不足", self.score({}, target=.01).advice)
         done = self.score({}, "攻击%", "生命%", "防御%", "暴击", "共鸣效率")
         self.assertEqual(done.target_probability, 0)
         self.assertIn("已调谐完", done.advice)

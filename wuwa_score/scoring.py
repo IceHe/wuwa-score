@@ -407,7 +407,8 @@ def _remaining_distribution(options, slots, required=frozenset()):
 
 
 # Retain promising paths even when the target is rare. See scripts/benchmark_tuning.py.
-AUTO_FACTOR = 0.2
+# Fraction of fresh success probability required before rolls 1 through 5.
+AUTO_FACTORS = (.20, .16, .12, .12, .16)
 
 
 def _target_odds(names, slots, score_substat, needed):
@@ -420,32 +421,27 @@ def _target_odds(names, slots, score_substat, needed):
     return chance, mean_gain
 
 
-def _forecast(candidates, slots, score_substat, current, target, threshold, main_score):
+def _forecast(candidates, slots, score_substat, current, target, main_score):
     if not slots:
         reached = current >= target
-        return float(reached), current, "已调谐完 · " + ("达标" if reached else "未达标"), threshold or 0.0
+        return float(reached), current, "已调谐完 · " + ("达标" if reached else "未达标"), 0.0
 
     needed = round(target * 100) - round(current * 100)
     chance, mean_gain = _target_odds((name for _, name in candidates), slots, score_substat, needed)
-    automatic = threshold is None
-    if automatic:
-        # Compare success per remaining roll to a fresh echo with the same mains.
+    threshold = 0.0
+    if chance and needed > 0:
         fresh = chance
-        if slots < 5 and chance and needed > 0:
+        if slots < 5:
             fresh, _ = _target_odds(SUBSTAT_TIERS, 5, score_substat,
                                     round(target * 100) - round(main_score * 100))
-        threshold = fresh * 100 * AUTO_FACTOR * slots / 5 if needed > 0 else 0.0
+        threshold = fresh * 100 * AUTO_FACTORS[5 - slots]
     expected = round(current + mean_gain, 2)
     if needed <= 0:
         advice = "已达标 · 建议保留"
     elif not chance:
         advice = "建议停止 · 理论最高不足"
-    elif automatic:
-        advice = "建议继续" if chance * 100 >= threshold * (1 - 1e-12) else "建议停止"
-    elif chance * 100 >= threshold - 1e-12:
-        advice = f"建议继续 · 达标率 ≥ {threshold:g}%"
     else:
-        advice = f"建议停止 · 达标率 < {threshold:g}%"
+        advice = "建议继续" if chance * 100 >= threshold * (1 - 1e-12) else "建议停止"
     return chance, expected, advice, threshold
 
 
@@ -597,7 +593,7 @@ def next_roll_hint(template_name, echo, score):
     return hint
 
 
-def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40, threshold=None):
+def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40):
     """Score OCR rows using XW-UID's per-entry truncation and 50-point scale."""
     template = _selected_template(template_name)
     result = _score_rows(template, cost, main_rows, sub_rows)
@@ -617,7 +613,7 @@ def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40,
     )
     current = round(sum(row_scores), 2)
     chance, expected, advice, cutoff = _forecast(
-        candidates, remaining_slots, score_substat, current, target, threshold,
+        candidates, remaining_slots, score_substat, current, target,
         sum(row_scores[:len(main_rows)]),
     )
     styles, warning = _stat_hints(template, cost, main_rows, sub_rows)

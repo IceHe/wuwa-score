@@ -22,7 +22,7 @@ from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
 from .git_support import find_git
 from .overlay import TIER_COLORS, STAT_COLORS, score_ink, CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
-from .preferences import (DEFAULT_LIMITS, load_template_preferences, parse_goals,
+from .preferences import (DEFAULT_LIMITS, load_template_preferences, parse_target,
                           parse_limits, save_template_preferences)
 from .recognition import Echo
 from .scanner import GpuStatus, scan_live
@@ -74,7 +74,7 @@ class ScoreWindow:
         self.score = None
         choices = template_names()
         switches = dict(topmost=False, overlay_enabled=True, prefer_gpu=True)
-        (self.saved_template, automatic, self.target, self.threshold,
+        (self.saved_template, automatic, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         manual_template = template or self.saved_template
         self.manual_template = manual_template if manual_template in choices else None
@@ -350,7 +350,6 @@ class ScoreWindow:
     def open_settings(self):
         if not self.settings.winfo_ismapped():
             self.target_input.set(f"{self.target:g}")
-            self.threshold_input.set("自动" if self.threshold is None else f"{self.threshold:g}")
             if self.update_job is None and not self.program_updated:
                 self.update_status.set(self.notice_text())
             self.settings.update_idletasks()
@@ -379,12 +378,12 @@ class ScoreWindow:
         content = tk.Frame(dialog, bg=BG, padx=14, pady=12)
         content.pack(fill="both", expand=True)
 
-        def section(title, status=None):
+        def section(title, status=None, *, heading_columns=2):
             frame = tk.Frame(content, bg=PANEL, padx=14, pady=12)
             frame.pack(fill="x", pady=(0, 10))
             frame.columnconfigure((0, 1), weight=1, uniform="fields")
             heading = tk.Frame(frame, bg=PANEL)
-            heading.grid(row=0, column=0, columnspan=2, sticky="ew")
+            heading.grid(row=0, column=0, columnspan=heading_columns, sticky="ew")
             tk.Label(heading, text=title, bg=PANEL, fg=ACCENT, font=(FONT, 10, "bold")).pack(side="left")
             if status is not None:
                 tk.Label(heading, textvariable=status, bg=PANEL, fg=MUTED,
@@ -395,23 +394,18 @@ class ScoreWindow:
             left.grid(row=row, column=0, sticky="ew", padx=(0, 5), pady=(gap, 0))
             right.grid(row=row, column=1, sticky="ew", padx=(5, 0), pady=(gap, 0))
 
-        goals = section("评分设置")
+        goals = section("评分设置", heading_columns=1)
         self.target_input = tk.StringVar(value=f"{self.target:g}")
-        self.threshold_input = tk.StringVar(value="自动" if self.threshold is None else f"{self.threshold:g}")
-        for col, label in enumerate(("目标分（0–50）", "继续门槛（%）")):
-            tk.Label(goals, text=label, bg=PANEL, fg=TEXT, font=(FONT, 9)).grid(
-                row=1, column=col, sticky="w", padx=(5 * col, 0), pady=(8, 4))
+        tk.Label(goals, text="目标分（0–50）", bg=PANEL, fg=TEXT, font=(FONT, 9)).grid(
+            row=1, column=0, sticky="w", pady=(8, 4))
         self.target_entry = ttk.Entry(goals, style="Score.TEntry", textvariable=self.target_input, width=16)
-        threshold = ttk.Combobox(goals, style="Score.TCombobox", textvariable=self.threshold_input,
-                                 width=16, values=("自动", "0", "0.1", "1", "5"))
-        pair(self.target_entry, threshold, 2, gap=0)
+        pair(self.target_entry,
+             ttk.Button(goals, text="应用目标", style="Apply.Score.TButton", command=self.apply_goals), 2, gap=0)
         self.target_entry.bind("<Return>", self.apply_goals)
-        threshold.bind("<Return>", self.apply_goals)
-        tk.Label(goals, text="门槛随剩余调谐次数自动调整，也可手动输入 0–100%。",
-                 bg=PANEL, fg=MUTED, font=(FONT, 9)).grid(
+        tk.Label(goals, text="根据目标分和调谐进度自动判断是否继续。", bg=PANEL, fg=MUTED, font=(FONT, 9)).grid(
             row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        pair(ttk.Button(goals, text="等级设置", style="Score.TButton", command=self.edit_grades),
-             ttk.Button(goals, text="应用目标", style="Apply.Score.TButton", command=self.apply_goals), 4)
+        ttk.Button(goals, text="等级设置", style="Score.TButton", command=self.edit_grades).grid(
+            row=0, column=1, sticky="e")
 
         recognition = section("文字识别", self.gpu_status)
         style.configure("Panel.Score.TCheckbutton", background=PANEL)
@@ -510,13 +504,12 @@ class ScoreWindow:
 
     def apply_goals(self, event=None):
         try:
-            self.target, self.threshold = parse_goals(self.target_input.get(), self.threshold_input.get())
+            self.target = parse_target(self.target_input.get())
         except ValueError:
-            messagebox.showerror("输入无效", "目标分范围为 0–50，继续门槛请选「自动」或输入 0–100%。",
+            messagebox.showerror("输入无效", "目标分范围为 0–50。",
                                  parent=self.settings)
             return
         self.target_input.set(f"{self.target:g}")
-        self.threshold_input.set("自动" if self.threshold is None else f"{self.threshold:g}")
         self.apply_template_preferences()
         self.settings.withdraw()
 
@@ -544,7 +537,7 @@ class ScoreWindow:
     def save_preferences(self):
         try:
             save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, not self.fixed_template.get(),
-                                      self.target, self.threshold, self.limits,
+                                      self.target, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
                                       prefer_gpu=self.gpu_preference)
         except OSError:
@@ -899,7 +892,7 @@ class ScoreWindow:
         if echo.review or preview:
             return preview_score(template, echo)
         return calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows,
-                                    target=self.target, threshold=self.threshold)
+                                    target=self.target)
 
     def schedule_prediction(self, key=None):
         if key != self.roll_key:

@@ -31,22 +31,21 @@ class TestTemplatePreferences(unittest.TestCase):
         self.path = Path(directory) / "cache" / "score-preferences.json"
         self.enterContext(patch.object(app, "TEMPLATE_PREFERENCES", self.path))
 
-    def test_legacy_default_migrates_but_explicit_fixed_threshold_survives(self):
+    def test_legacy_thresholds_are_ignored_and_removed_on_save(self):
         self.path.parent.mkdir()
-        self.path.write_text('{"threshold": 20, "target": 42}', encoding="utf-8")
-        with score_window() as window:
-            self.assertEqual((window.threshold_input.get(), window.target), ("自动", 42))
-            window.threshold_input.set("20")
-            window.apply_goals()
-        with score_window() as window:
-            self.assertEqual(window.threshold, 20)
-            window.threshold_input.set("自动")
-            window.apply_goals()
-        with score_window() as window:
-            self.assertIsNone(window.threshold)
-        self.path.write_text('{"threshold": 0}', encoding="utf-8")
-        with score_window() as window:
-            self.assertEqual(window.threshold, 0)
+        for value in (0, 20, 100, "invalid"):
+            self.path.write_text(json.dumps(dict(threshold=value, threshold_mode="fixed", target=42)),
+                                 encoding="utf-8")
+            with score_window() as window:
+                self.assertEqual(window.target, 42)
+                self.assertFalse(hasattr(window, "threshold_input"))
+                window.echo = Echo(3, (), ())
+                window.apply_goals()
+                self.assertGreater(window.score.threshold_percent, 0)
+                self.assertIn("建议继续", window.score.advice)
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+            self.assertNotIn("threshold", saved)
+            self.assertNotIn("threshold_mode", saved)
 
     def test_template_check_delivers_notice_and_ignores_late_results(self):
         with score_window() as window, patch.object(app, "find_git", return_value=Path("git.exe")), \
@@ -715,7 +714,6 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             window.echo = Echo(3, (), ())
             window.target_input.set("39.25")
-            window.threshold_input.set("12.5")
             window.apply_goals()
             self.assertEqual(window.score.target, 39.25)
             self.assertIn("39.25", window.forecast.get())
@@ -723,7 +721,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertFalse(window.advice.get())
         with score_window() as window:
-            self.assertEqual((window.target, window.threshold), (39.25, 12.5))
+            self.assertEqual(window.target, 39.25)
             window.target_input.set("nan")
             with patch.object(app.messagebox, "showerror") as error:
                 window.apply_goals()
