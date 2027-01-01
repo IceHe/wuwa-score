@@ -102,7 +102,7 @@ class TestTemplatePreferences(unittest.TestCase):
             selector.event_generate("<ButtonPress-1>", x=arrow[0] + 1, y=y)
             self.assertTrue(selector._is_open())
             self.assertEqual(selector.suggestions.get(0), "自动匹配")
-            self.assertEqual(selector.suggestions.get(1), "露希尔-通用")
+            self.assertEqual(selector.suggestions.get(1), "露希尔")
 
     def test_template_selector_clears_selection_and_restores_text_on_blur(self):
         with score_window() as window:
@@ -363,11 +363,11 @@ class TestTemplatePreferences(unittest.TestCase):
 
             window.echo = match
             window.render()
-            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡-通用")
+            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡")
             window.overlay._paint(1600, 900, match, window.score, window.overlay_template)
             canvas = window.overlay.canvas
             labels = [canvas.itemcget(item, "text") for item in canvas.find_all() if canvas.type(item) == "text"]
-            self.assertIn("自动匹配 · 丽贝卡-通用", labels)
+            self.assertIn("自动匹配 · 丽贝卡", labels)
 
             window.echo = None
             window.render()
@@ -383,7 +383,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertEqual(window.selector.get(), "守岸人")
             window.selector._cancel(None)
-            self.assertEqual(window.selector.get(), "自动匹配 · 露西-通用")
+            self.assertEqual(window.selector.get(), "自动匹配 · 露西")
             self.assertFalse(self.path.exists())
 
     def test_optional_sonata_match_is_temporary_and_yields_to_role_context(self):
@@ -402,22 +402,22 @@ class TestTemplatePreferences(unittest.TestCase):
             future.set_result(("熔光熊", "衔梦照世之心"))
             window.detail_job = future, echo, window.history[0]
             window.poll_details()
-            self.assertEqual(window.selector.get(), "临时评分模板 · 心-通用")
-            self.assertEqual(window.overlay_template, "临时评分模板 · 心-通用")
-            self.assertEqual(window.score, calculate_echo_score("心-通用", 3, echo.main_rows, ()))
-            self.assertEqual(window.roll_key[0], "心-通用")
+            self.assertEqual(window.selector.get(), "临时评分模板 · 心")
+            self.assertEqual(window.overlay_template, "临时评分模板 · 心")
+            self.assertEqual(window.score, calculate_echo_score("心", 3, echo.main_rows, ()))
+            self.assertEqual(window.roll_key[0], "心")
             self.assertFalse(self.path.exists())
 
             enriched = window.echo
             window.echo = replace(enriched, context_role_id="1312")
             window.render()
-            self.assertEqual(window.selector.get(), "自动匹配 · 锁暝-通用")
+            self.assertEqual(window.selector.get(), "自动匹配 · 锁暝")
             window.echo = replace(enriched, context_role_id="1312", equipped_names=("丽贝卡",))
             window.render()
-            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡-通用")
+            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡")
             window.echo = enriched
-            window.selector.choose("安娜-通用")
-            self.assertEqual(window.active_template, "安娜-通用")
+            window.selector.choose("安娜")
+            self.assertEqual(window.active_template, "安娜")
 
     def test_analysis_tracks_current_template_and_pin_across_transitions(self):
         from types import SimpleNamespace
@@ -443,8 +443,8 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertIsNone(window.pinned_score)
             self.assertFalse(view.table.get_children())
             window.echo = Echo(4, (), ())
-            window.select_template("露西-通用")
-            self.assertEqual(window.pinned_score, calculate_echo_score("露西-通用", 3, (), first.sub_rows))
+            window.select_template("露西")
+            self.assertEqual(window.pinned_score, calculate_echo_score("露西", 3, (), first.sub_rows))
             self.assertEqual(len(view.table.get_children()), 4)
             window.toggle_pin()
             self.assertIsNone(window.pinned)
@@ -611,7 +611,7 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             overlay = window.overlay
             for prefix in ("🔒 ", ""):
-                overlay._paint(1600, 900, echo, score, prefix + "安娜-通用",
+                overlay._paint(1600, 900, echo, score, prefix + "安娜",
                                roll_hint="下条最佳 暴击 · 中位值 +9.68 分")
                 canvas = overlay.canvas
                 lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")
@@ -626,14 +626,14 @@ class TestTemplatePreferences(unittest.TestCase):
                 self.assertFalse(any("达标率" in line for line in lines))
                 self.assertIn("下条最佳 暴击 · 中位值 +9.68 分", lines)
                 self.assertEqual(list(lines)[-2], "下条最佳 暴击 · 中位值 +9.68 分")
-                self.assertIn(prefix + "安娜-通用评分", lines)
+                self.assertIn(prefix + "安娜评分", lines)
 
     def test_enhancement_summary_stays_between_stats_and_inventory(self):
         echo = Echo(3, (StatRow("导电伤害加成", 6, ""), StatRow("攻击", 20, "")), (),
                     anchors=(StatAnchor(.13, .25), StatAnchor(.13, .29)))
         result = calculate_echo_score(default_template(), 3, echo.main_rows, (), target=35)
         score = replace(result, potential_score=49.97, potential_score_probability=.000001)
-        template = "雷主-通用（1309）"
+        template = "雷主（男漂）"
         with score_window() as window:
             overlay = window.overlay
             canvas = overlay.canvas
@@ -725,7 +725,7 @@ class TestTemplatePreferences(unittest.TestCase):
                     self.assertIn("本次 +1 分", dict(lines))
                 for points, tag in zip(window.score.row_scores, tags):
                     self.assertIn((f"{points:.2f}", score_ink(tag, points, None, None)[0]), lines)
-            window.manual_template = "渊武-通用"
+            window.manual_template = "渊武"
             window.render()
             self.assertNotIn("无效", window.advice.get())
 
@@ -739,7 +739,7 @@ class TestTemplatePreferences(unittest.TestCase):
         anchors = tuple(StatAnchor(.13, .253 + i * .04) for i in range(4))
         with score_window() as window, patch("wuwa_score.overlay.monotonic", return_value=0) as now:
             overlay = window.overlay
-            def show(count, name=title, review="", template="安娜-通用"):
+            def show(count, name=title, review="", template="安娜"):
                 echo = Echo(3, main, rows[:count], anchors=anchors[:2+count], title=name, review=review)
                 score = calculate_echo_score(template, 3, main, echo.sub_rows, target=35)
                 overlay.show(game, echo, score, template, roll_hint="下条最佳 暴击")
@@ -896,7 +896,7 @@ class TestTemplatePreferences(unittest.TestCase):
                         potential_score=6.88, potential_score_probability=1)
         with score_window() as window:
             overlay = window.overlay
-            overlay._paint(1600, 900, echo, score, "安娜-通用")
+            overlay._paint(1600, 900, echo, score, "安娜")
             lines = [i for i in overlay.canvas.find_all() if overlay.canvas.type(i) == "text"]
             merged = [i for i in lines if "理论最高" in overlay.canvas.itemcget(i, "text")]
             self.assertEqual(len(merged), 1)
@@ -931,25 +931,27 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             window.echo = echo
             window.render()
-            self.assertEqual(window.selector.get(), "自动匹配 · 露西-通用")
-            window.selector.choose("守岸人-通用")
-            self.assertEqual(window.selector.get(), "守岸人-通用")
-            self.assertEqual(window.overlay_template, "🔒 守岸人-通用")
+            self.assertEqual(window.selector.get(), "自动匹配 · 露西")
+            window.selector.choose("守岸人")
+            self.assertEqual(window.selector.get(), "守岸人")
+            self.assertEqual(window.overlay_template, "🔒 守岸人")
 
+        stored = json.loads(self.path.read_bytes())
+        self.path.write_text(json.dumps({**stored, "template": "守岸人-通用"}), encoding="utf-8")
         with score_window() as window:
-            self.assertEqual(window.selector.get(), "守岸人-通用")
+            self.assertEqual(window.selector.get(), "守岸人")
             window.echo = echo
             window.render()
-            self.assertEqual(window.active_template, "守岸人-通用")
+            self.assertEqual(window.active_template, "守岸人")
             window.selector._move(1)
             self.assertEqual(window.selector.suggestions.get(0), "自动匹配")
             window.selector._highlight(0)
             window.selector._confirm(None)
-            self.assertEqual(window.selector.get(), "自动匹配 · 露西-通用")
+            self.assertEqual(window.selector.get(), "自动匹配 · 露西")
 
         with score_window("丽贝卡-通用") as window:
-            self.assertEqual(window.selector.get(), "丽贝卡-通用")
-            self.assertEqual(window.active_template, "丽贝卡-通用")
+            self.assertEqual(window.selector.get(), "丽贝卡")
+            self.assertEqual(window.active_template, "丽贝卡")
             window.save_preferences()
 
         with score_window() as window:

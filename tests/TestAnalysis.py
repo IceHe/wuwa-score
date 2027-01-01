@@ -102,11 +102,11 @@ class TestAnalysis(TestCase):
     def test_sonata_template_uses_role_fit_then_compatible_main_stat(self):
         self.assertIsNone(scoring.template_for_echo_set(Echo(4, (), (), set_name="未知套装")))
         for set_name, cost, main, expected in (
-            ("衔梦照世之心", 4, "暴击", "心-通用"),
-            ("凌冽决断之心", 4, "暴击", "珂莱塔-通用"),
-            ("碎梦亡鬼之魇", 4, "暴击", "露西-通用"),
+            ("衔梦照世之心", 4, "暴击", "心"),
+            ("凌冽决断之心", 4, "暴击", "珂莱塔"),
+            ("碎梦亡鬼之魇", 4, "暴击", "露西"),
             ("羽落空尘之歌", 3, "冷凝伤害加成", "洛瑟菈-霜渐-羽落"),
-            ("羽落空尘之歌", 4, "治疗效果加成", "穗穗-通用"),
+            ("羽落空尘之歌", 4, "治疗效果加成", "穗穗"),
         ):
             with self.subTest(set_name=set_name):
                 echo = Echo(cost, (StatRow(main, 22, ""),), (), set_name=set_name)

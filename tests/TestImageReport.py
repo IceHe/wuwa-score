@@ -24,7 +24,7 @@ class TestImageReport(unittest.TestCase):
         echo = Echo(3, (), (StatRow("暴击", 7.5, "7.5%"),), equipped_names=("丽贝卡",),
                     comparison_left=left)
         result = main.image_report(echo, target=0)
-        self.assertEqual(result["template"], "丽贝卡-通用")
+        self.assertEqual(result["template"], "丽贝卡")
         self.assertEqual(result["difference"], result["current"]["score"]["current_score"])
         self.assertEqual(result["current"]["score"]["target_probability"], 1)
         self.assertEqual(len(result["next_rolls"]), 12)
@@ -58,13 +58,13 @@ class TestImageReport(unittest.TestCase):
             ]
             self.assertEqual(main.score_image("test.png", None, json_output=True), 0)
             result = json.loads(output.getvalue())
-            self.assertEqual(result["template"], "心-通用")
-            self.assertEqual(result["label"], "临时评分模板 · 心-通用")
+            self.assertEqual(result["template"], "心")
+            self.assertEqual(result["label"], "临时评分模板 · 心")
             reader.return_value.model.text_recognizer.assert_not_called()
 
         echo = replace(echo, set_name="衔梦照世之心", context_role_id="1308")
-        self.assertEqual(main.image_report(echo, detailed=False)["template"], "丽贝卡-通用")
-        self.assertEqual(main.image_report(echo, "安娜-通用", detailed=False)["template"], "安娜-通用")
+        self.assertEqual(main.image_report(echo, detailed=False)["template"], "丽贝卡")
+        self.assertEqual(main.image_report(echo, "安娜-通用", detailed=False)["template"], "安娜")
 
     def test_reject_invalid_goals_before_running_ocr(self):
         for args in (["--json"], ["--image", "test.png", "--target", "nan"],

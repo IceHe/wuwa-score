@@ -167,12 +167,12 @@ class TestEchoRecognition(unittest.TestCase):
 
     def test_matches_badge_and_reference_variant_order(self):
         for badge, expected in (
-            ("维里奈装配中", "维里奈-通用"),
+            ("维里奈装配中", "维里奈"),
             ("洛瑟菈装配中", "洛瑟菈-声骸-羽落"),
-            ("莉莉装配中", "莉莉-通用"),
-            ("鎖暝裝配中", "锁暝-通用"),
-            ("心装配中", "心-通用"),
-            ("鉴心装配中", "鉴心-通用"),
+            ("莉莉装配中", "莉莉"),
+            ("鎖暝裝配中", "锁暝"),
+            ("心装配中", "心"),
+            ("鉴心装配中", "鉴心"),
             ("陌生心装配中", None),
         ):
             with self.subTest(badge=badge):
@@ -181,12 +181,12 @@ class TestEchoRecognition(unittest.TestCase):
     def test_matches_split_badge_only_on_same_line(self):
         marker = box("装配中", .52, .87, .61)
         self.assertEqual(
-            "维里奈-通用",
+            "维里奈",
             matched_template([marker, box("维里奈", .42, .871, .51)]),
         )
         self.assertIsNone(matched_template([marker, box("维里奈", .42, .80, .51)]))
         self.assertIsNone(matched_template([box("维里奈", .42, .871, .51)]))
         self.assertEqual(
-            "鉴心-通用",
+            "鉴心",
             matched_template([box("心装配中", .52, .87, .63), box("鉴", .47, .87, .51)]),
         )

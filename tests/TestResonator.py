@@ -51,19 +51,19 @@ class TestResonator(unittest.TestCase):
     def test_character_switch_requires_two_observations(self):
         self.select("1308")
         self.select("1308")
-        self.assertEqual("丽贝卡-通用", self.reader.read(self.blank).automatic_template)
+        self.assertEqual("丽贝卡", self.reader.read(self.blank).automatic_template)
 
         self.select("1511")
         self.assertIsNone(self.reader.read(self.blank).automatic_template)
         self.select("1511")
         self.select("1511")
-        self.assertEqual("露西-通用", self.reader.read(self.blank).automatic_template)
+        self.assertEqual("露西", self.reader.read(self.blank).automatic_template)
 
     def test_replacement_and_explicit_equipped_badge_take_precedence(self):
         self.select("1308")
         self.select("1308")
         self.badge = labels("卸下", "露西装配中")
-        self.assertEqual("露西-通用", self.reader.read(self.blank).automatic_template)
+        self.assertEqual("露西", self.reader.read(self.blank).automatic_template)
 
         self.header = {"替换声骸"}
         self.badge = labels("卸下")
@@ -77,7 +77,7 @@ class TestResonator(unittest.TestCase):
         self.reader._read_panel.return_value = None
         self.assertIsNone(self.reader.read(self.blank))
         self.reader._read_panel.return_value = Echo(3, (), ())
-        self.assertEqual("丽贝卡-通用", self.reader.read(self.blank).automatic_template)
+        self.assertEqual("丽贝卡", self.reader.read(self.blank).automatic_template)
 
     def test_head_cannot_confirm_a_portrait_from_a_blank_model_area(self):
         frame = overview("1308")

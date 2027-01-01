@@ -134,15 +134,15 @@ class TestComparison(unittest.TestCase):
 
         def render(candidate=scores):
             overlay.canvas.reset_mock()
-            overlay._paint(1600, 900, echo, candidate, "🔒 安娜-通用", left_score=other)
+            overlay._paint(1600, 900, echo, candidate, "🔒 安娜", left_score=other)
             return {call.kwargs["text"]: call.args for call in overlay.canvas.create_text.call_args_list}
 
         waiting = render(None)
-        self.assertIn("🔒 安娜-通用", waiting)
+        self.assertIn("🔒 安娜", waiting)
         self.assertIn("9.64", waiting)
         self.assertNotIn("8.10", waiting)
         labels = render()
-        self.assertIn("🔒 安娜-通用", labels)
+        self.assertIn("🔒 安娜", labels)
         for value, label, color in ((30.97, "-3.61", "#FF7272"), (35.58, "+1.00", "#65ED96"),
                                     (34.58, "0.00", "#FFFFFF")):
             scores.current_score = value

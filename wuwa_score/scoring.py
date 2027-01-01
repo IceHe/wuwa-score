@@ -128,19 +128,28 @@ def _build_template_options(templates):
         for char_id, variants in templates.items()
         for variant, template in variants.items()
     ]
-    duplicate_names = Counter(template["name"] for _, _, template in rows)
+    display_names = {
+        (role, variant): template["name"] if role == "default" else template["name"].removesuffix("-通用")
+        for role, variant, template in rows
+    }
+    source_counts = Counter(template["name"] for _, _, template in rows)
+    display_counts = Counter(display_names.values())
     options, aliases = {}, {}
     for char_id, variant, template in rows:
         source_name = template["name"]
-        duplicate = duplicate_names[source_name] > 1
-        id_name = f"{source_name}（{char_id}）"
+        display_name = display_names[char_id, variant]
         note = ROLE_NOTES.get(char_id)
-        label = f"{source_name}（{note}）" if note else id_name if duplicate else source_name
+        if note or display_counts[display_name] > 1:
+            label = f"{display_name}（{note or char_id}）"
+        else:
+            label = display_name
         options[label] = (char_id, variant, template)
+        if source_counts[source_name] == 1 and source_name != label:
+            aliases[source_name] = label
+        if note or source_counts[source_name] > 1:
+            aliases[f"{source_name}（{char_id}）"] = label
         if note:
-            aliases[id_name] = label
-            if not duplicate:
-                aliases[source_name] = label
+            aliases[f"{source_name}（{note}）"] = label
     return options, aliases
 
 
@@ -177,7 +186,7 @@ def _load_catalog(path):
     equipped = {
         template["name"].partition("-")[0]: label
         for label, (_, _, template) in options.items()
-        if label != default and "-" in label
+        if label != default and "-" in template["name"]
     }
     return TemplateCatalog(options, equipped, aliases, default, timestamp if type(timestamp) is int else 0, path)
 

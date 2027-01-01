@@ -22,11 +22,19 @@ def template(name):
 
 
 class TestTemplateUpdate(unittest.TestCase):
+    def test_character_template_omits_generic_suffix_and_accepts_legacy_name(self):
+        self.assertIn("心", scoring.template_names())
+        self.assertNotIn("心-通用", scoring.template_names())
+        self.assertEqual(scoring.find_template_name("心-通用"), "心")
+        self.assertEqual(scoring.find_template_name("心"), "心")
+        self.assertEqual(scoring.default_template(), "角色-通用")
+        self.assertIn("散华-主/副c", scoring.template_names())
+
     def test_template_picker_groups_variants_in_reverse_debut_order(self):
         names = scoring.template_names()
-        self.assertLess(names.index("露希尔-通用"), names.index("安娜-通用"))
-        self.assertLess(names.index("安娜-通用"), names.index("莉莉-通用"))
-        self.assertLess(names.index("莉莉-通用"), names.index("珂莱塔-通用"))
+        self.assertLess(names.index("露希尔"), names.index("安娜"))
+        self.assertLess(names.index("安娜"), names.index("莉莉"))
+        self.assertLess(names.index("莉莉"), names.index("珂莱塔"))
         variants = [index for index, name in enumerate(names) if name.startswith("洛瑟菈-")]
         self.assertEqual(variants, list(range(variants[0], variants[0] + 4)))
         self.assertEqual(names[-1], scoring.default_template())
@@ -41,10 +49,11 @@ class TestTemplateUpdate(unittest.TestCase):
         )
         for role, role_id, note in cases:
             legacy = f"{role}-通用（{role_id}）"
-            label = f"{role}-通用（{note}）"
+            label = f"{role}（{note}）"
             with self.subTest(role_id=role_id):
                 self.assertEqual(scoring.template_for_role_id(role_id), label)
                 self.assertEqual(scoring.find_template_name(legacy), label)
+                self.assertEqual(scoring.find_template_name(f"{role}-通用（{note}）"), label)
                 self.assertNotIn(legacy, scoring.template_names())
                 self.assertIs(scoring._selected_template(legacy), scoring._selected_template(label))
                 self.assertEqual(scoring._selected_template(label)["name"], f"{role}-通用")
@@ -148,7 +157,7 @@ class TestTemplateUpdate(unittest.TestCase):
                 for source in ({"commit": "a" * 40}, {"commit_timestamp": 100}, {"commit_timestamp": 200}):
                     updater.write_snapshot(cached_path, {"source": source, "templates": old_templates})
                     scoring.reload_templates()
-                    self.assertIn("莉莉-通用", scoring.template_names())
+                    self.assertIn("莉莉", scoring.template_names())
 
                 newer = {
                     "source": {"commit_timestamp": 300},
@@ -156,7 +165,7 @@ class TestTemplateUpdate(unittest.TestCase):
                 }
                 updater.write_snapshot(cached_path, newer)
                 self.assertTrue(scoring.reload_templates())
-                self.assertIn("示例-通用", scoring.template_names())
+                self.assertIn("示例", scoring.template_names())
 
     def test_reloads_weights_and_rematches_an_already_recognized_echo(self):
         badge = TextBox("示例装配中", .4, .85, .6, .03)
@@ -171,7 +180,7 @@ class TestTemplateUpdate(unittest.TestCase):
             self.assertIsNone(echo.equipped_template)
             updater.write_snapshot(snapshot, replacement)
             self.assertTrue(scoring.reload_templates(snapshot))
-            self.assertEqual("示例-通用", echo.equipped_template)
+            self.assertEqual("示例", echo.equipped_template)
             before = scoring.calculate_echo_score(echo.equipped_template, echo.cost, (), echo.sub_rows)
             self.assertFalse(scoring.reload_templates(snapshot))
 
