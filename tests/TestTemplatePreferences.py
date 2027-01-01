@@ -827,16 +827,18 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertIsNone(window.roll_due)
             self.assertRegex(hint, r"^下条最佳 .+ · ")
             self.assertIn("中位值 +", hint)
-            window.root.update_idletasks()
-            title, odds, gain = window.roll_title, window.roll_odds, window.roll_gain
+            window.root.deiconify()
+            window.root.update()
+            title, median, gain = window.roll_title, window.roll_median, window.roll_gain
             name_cell, value_cell, _, score_cell = window.cells[-1]
             self.assertEqual(window.roll_caption.cget("text"), "下条最佳")
             self.assertTrue(window.roll_name.cget("text"))
             self.assertNotEqual(title.cget("bg"), name_cell.cget("bg"))
             self.assertEqual(window.roll_name.cget("bg"), gain.cget("bg"))
-            self.assertRegex(odds.cget("text"), r"^开出后达标 (\d+(\.\d+)?%|1/\d+[千万亿]?)$")
-            self.assertTrue(gain.cget("text").startswith("中位值 +"))
-            for prediction, stat in zip((title, odds, gain), (name_cell, value_cell, score_cell)):
+            self.assertEqual(median.cget("text"), "中位值")
+            self.assertRegex(gain.cget("text"), r"^\+\d+\.\d{2}$")
+            self.assertEqual(median.winfo_width(), value_cell.winfo_width())
+            for prediction, stat in zip((title, median, gain), (name_cell, value_cell, score_cell)):
                 self.assertEqual(prediction.winfo_x(), stat.winfo_x())
                 self.assertLessEqual(prediction.winfo_reqwidth(), prediction.winfo_width())
             self.assertGreaterEqual(window.details.winfo_y(), window.rows.winfo_y() + window.rows.winfo_height())

@@ -266,11 +266,13 @@ class ScoreWindow:
         self.roll_name = tk.Label(self.roll_title, bg=prediction_bg, fg=ACCENT,
                                   font=(FONT, 9, "bold"), padx=0, bd=0)
         self.roll_name.pack(side="left")
-        self.roll_odds = tk.Label(self.rows, bg=prediction_bg, fg=MUTED, font=(FONT, 8), padx=4, bd=0)
-        self.roll_odds.grid(row=8, column=1, columnspan=2, sticky="nsew", pady=(1, 0))
+        self.roll_median = tk.Label(self.rows, bg=prediction_bg, fg=MUTED, font=(FONT, 9), padx=4, bd=0)
+        self.roll_median.grid(row=8, column=1, sticky="nsew", pady=(1, 0))
+        tier_blank = tk.Frame(self.rows, bg=prediction_bg)
+        tier_blank.grid(row=8, column=2, sticky="nsew", pady=(1, 0))
         self.roll_gain = tk.Label(self.rows, bg=prediction_bg, fg=ACCENT, font=(FONT, 9, "bold"), padx=4, bd=0)
         self.roll_gain.grid(row=8, column=3, sticky="nsew", pady=(1, 0))
-        self.roll_widgets = (divider, self.roll_title, self.roll_odds, self.roll_gain)
+        self.roll_widgets = (divider, self.roll_title, self.roll_median, tier_blank, self.roll_gain)
         self.show_next_roll()
         self.rows.grid(row=3, column=0, sticky="new")
 
@@ -1003,17 +1005,15 @@ class ScoreWindow:
                 widget.grid_remove()
             return
 
-        caption, name, odds, gain = "下一条无可加分词条", "", "", ""
+        caption, name, gain = "下一条无可加分词条", "", ""
         self.roll_hint = caption
         if roll.maximum:
             caption, name = "下条最佳", roll.name
-            gain = f"中位值 +{roll.median:.2f}"
-            if 0 < self.score.target_probability < 1:
-                odds = f"开出后达标 {format_rare_probability(roll.target_probability)}"
-            self.roll_hint = f"{caption} {name} · {gain} 分"
+            gain = f"+{roll.median:.2f}"
+            self.roll_hint = f"{caption} {name} · 中位值 {gain} 分"
         self.roll_caption.configure(text=caption)
         self.roll_name.configure(text=name)
-        self.roll_odds.configure(text=odds)
+        self.roll_median.configure(text="中位值" if gain else "")
         self.roll_gain.configure(text=gain)
         for widget in self.roll_widgets:
             widget.grid()
