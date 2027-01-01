@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from fractions import Fraction
 from functools import lru_cache
 from itertools import accumulate, combinations
 import json
@@ -365,17 +366,22 @@ def _max_main_value(cost, index, row):
     return slots[index].get(row.stat_name, row.value)
 
 
-def _double_crit_probability(existing_substats, remaining_slots):
+def _double_crit_fraction(existing_substats, remaining_slots):
     missing = len({"暴击", "暴击伤害"} - existing_substats)
     if missing == 0:
-        return 1.0
+        return Fraction(1)
     if missing > remaining_slots:
-        return 0.0
+        return Fraction(0)
 
     # All still-available types are equally likely and cannot repeat.
     available = len(MAX_SUBSTAT_VALUES) - len(existing_substats)
     qualifying = math.comb(available - missing, remaining_slots - missing)
-    return qualifying / math.comb(available, remaining_slots)
+    return Fraction(qualifying, math.comb(available, remaining_slots))
+
+
+def format_double_crit_probability(sub_rows):
+    chance = _double_crit_fraction({row.stat_name for row in sub_rows}, max(0, 5 - len(sub_rows)))
+    return str(chance) if chance.denominator > 1 else f"{float(chance):.2%}"
 
 
 def _potential_score_probability(candidates, remaining_slots, score_substat):
@@ -592,7 +598,7 @@ def double_crit_target_probability(template_name, echo, target):
     if not slots:
         return float(needed <= 0)
     if needed <= 0:
-        return _double_crit_probability({row.stat_name for row in echo.sub_rows}, slots)
+        return float(_double_crit_fraction({row.stat_name for row in echo.sub_rows}, slots))
     mass, _ = _remaining_distribution(_roll_options(echo, score), slots, required)
     return min(1.0, float(mass[needed:].sum()))
 
@@ -671,6 +677,6 @@ def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40)
         row_scores=row_scores,
         current_score=current,
         potential_score=potential_score,
-        double_crit_probability=_double_crit_probability(existing_substats, remaining_slots),
+        double_crit_probability=float(_double_crit_fraction(existing_substats, remaining_slots)),
         potential_score_probability=_potential_score_probability(candidates, remaining_slots, score_substat),
     )

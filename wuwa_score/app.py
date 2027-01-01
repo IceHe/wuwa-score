@@ -27,7 +27,7 @@ from .preferences import (AUTO_TEMPLATE, DEFAULT_LIMITS, load_template_preferenc
 from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
-    calculate_echo_score, default_template, find_template_name, format_rare_probability,
+    calculate_echo_score, default_template, format_double_crit_probability, find_template_name, format_rare_probability,
     best_next_roll, preview_score, reload_templates, substat_tier, tier_emphasis, template_for_echo_set, template_names,
 )
 from .template_selector import TemplateSelector
@@ -1089,7 +1089,7 @@ class ScoreWindow:
                 self.forecast.set(f"≥ {score.target:g} 分 · 达标率 {probability}")
                 self.advice.set(f"{score.current_score:.2f} 分 · {score.advice}")
             self.potential.set(f"{score.potential_score:.2f}")
-            self.double_crit.set(f"{score.double_crit_probability:.2%}")
+            self.double_crit.set(format_double_crit_probability(echo.sub_rows))
             self.potential_probability.set(format_rare_probability(score.potential_score_probability))
         self.score = score
         grade, color = score_grade(score.current_score, self.limits)

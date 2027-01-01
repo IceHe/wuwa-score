@@ -8,7 +8,7 @@ from time import monotonic
 
 from .convene import PULL_COST
 from .preferences import AUTO_TEMPLATE, DEFAULT_LIMITS
-from .scoring import format_rare_probability, substat_tier, tier_emphasis
+from .scoring import format_double_crit_probability, format_rare_probability, substat_tier, tier_emphasis
 
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -359,7 +359,8 @@ class ScoreOverlay:
                 if show_advice_reason and reason:
                     summary.append((reason, WHITE, False))
             if not done:
-                summary.append((f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR, False))
+                double_crit = format_double_crit_probability(echo.sub_rows)
+                summary.append((f"双暴概率 {double_crit}", HIGH_TIER_COLOR, False))
                 probability = format_rare_probability(score.potential_score_probability).replace("%", " %")
                 summary.append((f"理论最高 {score.potential_score:.2f} 分 · 概率 {probability}",
                                 POTENTIAL_COLOR, False))

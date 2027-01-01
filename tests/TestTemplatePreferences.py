@@ -221,7 +221,8 @@ class TestTemplatePreferences(unittest.TestCase):
             canvas = window.overlay.canvas
             lines = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
             self.assertIn(window.advice.get(), lines)
-            self.assertTrue(any(line.startswith("双暴概率 ") for line in lines))
+            self.assertEqual(window.double_crit.get(), "5/39")
+            self.assertIn("双暴概率 5/39", lines)
             self.assertFalse(any("期望" in line or "门槛" in line for line in lines))
             window.target_input.set("40")
             window.apply_goals()

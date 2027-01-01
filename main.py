@@ -10,7 +10,7 @@ import sys
 from wuwa_score.preferences import parse_target
 from wuwa_score.scoring import (
     double_crit_target_probability, next_rolls, rank_templates,
-    calculate_echo_score, default_template, format_probability, format_target_probability, format_template_label,
+    calculate_echo_score, default_template, format_double_crit_probability, format_probability, format_target_probability, format_template_label,
     find_template_name, substat_tier_label, template_for_echo_set,
 )
 
@@ -77,7 +77,7 @@ def score_image(path, template, *, target=40, json_output=False):
     elif echo.comparison_pending:
         print("左侧暂未识别，仅显示右侧评分")
     print(f"当前评分 {score['current_score']:.2f} · 理论最高 {score['potential_score']:.2f}")
-    print(f"双暴概率 {score['double_crit_probability']:.2%}")
+    print(f"双暴概率 {format_double_crit_probability(echo.sub_rows)}")
     print(f"理论最高分概率 {format_probability(score['potential_score_probability'])}")
     print(f"≥ {target:g} 分 {format_target_probability(score['target_probability'])} · 期望 {score['expected_score']:.2f}")
     print(score["advice"])

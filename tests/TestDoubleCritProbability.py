@@ -1,7 +1,7 @@
 import unittest
 
 from wuwa_score.recognition import StatRow
-from wuwa_score.scoring import calculate_echo_score, default_template
+from wuwa_score.scoring import calculate_echo_score, default_template, format_double_crit_probability
 
 
 class TestDoubleCritProbability(unittest.TestCase):
@@ -27,6 +27,19 @@ class TestDoubleCritProbability(unittest.TestCase):
                 self.assertAlmostEqual(1 / 3, self.probability(crit))
                 self.assertAlmostEqual(1 / 9, self.probability(crit, "攻击%", "生命", "防御"))
                 self.assertEqual(0, self.probability(crit, "攻击%", "生命", "防御", "重击"))
+
+    def test_display_uses_reduced_fraction_for_possible_rolls(self):
+        other = ("攻击%", "共鸣效率", "防御")
+        for names, label in (
+            ((), "5/39"),
+            (("暴击", "攻击%"), "3/11"),
+            (("暴击", *other), "1/9"),
+            ((*other, "生命"), "0.00%"),
+            (("暴击", "暴击伤害"), "100.00%"),
+        ):
+            with self.subTest(names=names):
+                rows = tuple(StatRow(name, 0, "") for name in names)
+                self.assertEqual(format_double_crit_probability(rows), label)
 
     def test_already_rolled_double_crit(self):
         self.assertEqual(1, self.probability("暴击", "暴击伤害"))
