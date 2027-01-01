@@ -30,6 +30,78 @@ def sample(value, *, card=None):
 
 
 class TestLiveEcho(unittest.TestCase):
+    def test_equipped_slot_change_without_inventory_border(self):
+        from wuwa_score.ocr import echo_identity_changed
+
+        signatures = []
+        for slot, center in enumerate((206, 345, 435, 525, 615)):
+            image, echo = sample(10)
+            radius = 46 if slot == 0 else 35
+            ImageDraw.Draw(image).ellipse((92 - radius, center - radius, 92 + radius, center + radius),
+                                          outline="#f5ea9c", width=3)
+            for size in ((1600, 900), (1280, 720), (1920, 1080)):
+                signature = echo_panel_signature(image.resize(size), echo)
+                self.assertEqual(signature.slot, slot)
+                self.assertIsNone(signature.card)
+            signatures.append(signature)
+        for before, after in zip(signatures, signatures[1:]):
+            self.assertTrue(echo_identity_changed(before, after))
+            self.assertFalse(echo_identity_changed(before, replace(before, slot=None)))
+
+    def test_slot_watch_ignores_stale_capture_and_invalidates_once(self):
+        from itertools import count
+        from wuwa_score.scanner import SlotWatch
+
+        updates = queue.SimpleQueue()
+        watch = SlotWatch(updates, count(1))
+        old = (GAME, 0)
+        watch.target = current = (GAME, 1)
+        watch.observe(old, 2)
+        watch.observe(current, None)
+        watch.observe(current, 1)
+        self.assertTrue(updates.empty())
+        watch.observe(current, 2)
+        watch.observe(current, 3)
+        self.assertTrue(watch.changed.is_set())
+        clear = updates.get_nowait()
+        self.assertTrue(clear.clear and clear.analyzing)
+        self.assertTrue(updates.empty())
+
+
+    def test_switch_during_read_cannot_republish_previous_score(self):
+        from itertools import count
+        from wuwa_score.scanner import SlotWatch, _scan_session
+
+        first, old = sample(10)
+        second, new = sample(40)
+        ImageDraw.Draw(first).ellipse((46, 160, 138, 252), outline="#f5ea9c", width=3)
+        ImageDraw.Draw(second).ellipse((57, 310, 127, 380), outline="#f5ea9c", width=3)
+        changed = first.copy()
+        ImageDraw.Draw(changed).rectangle((1450, 199, 1460, 212), fill="white")
+        frames = [first, first, first, changed, changed, second, second]
+        updates = queue.SimpleQueue()
+        sequence = count(1)
+        watch = SlotWatch(updates, sequence)
+        reader = Mock(equipped_names=())
+        def read(image, **kwargs):
+            if image is changed:
+                watch.observe(watch.target, 1)
+                return old
+            return old if image is first else new
+
+        reader.read.side_effect = read
+
+        def capture():
+            return frames.pop(0), GAME
+
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            _scan_session(updates, Mock(is_set=lambda: not frames), capture, None, sequence, watch)
+        events = []
+        while not updates.empty():
+            events.append(updates.get_nowait())
+        self.assertEqual([event.echo for event in events], [None, old, None, new])
+        self.assertTrue(events[2].clear)
+
     def test_retry_delay_resets_after_a_long_running_session(self):
         stop = Mock()
         stop.is_set.side_effect = [False, False, False, True]

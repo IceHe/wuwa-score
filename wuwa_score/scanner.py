@@ -5,6 +5,7 @@ from itertools import count
 import logging
 import os
 import time
+import threading
 from pathlib import Path
 
 from .capture import GameWindow, capture_game
@@ -88,6 +89,58 @@ def _missing_rows(candidate, reference):
             or reference.stat_end - candidate.stat_end < 0.02)
 
 
+class SlotWatch:
+    """Invalidate a displayed equipment score even while OCR is blocked."""
+
+    def __init__(self, updates, sequence):
+        self.updates = updates
+        self.sequence = sequence
+        self.lock = threading.Lock()
+        self.changed = threading.Event()
+        self.closed = threading.Event()
+        self.target = None
+
+    def observe(self, target, slot):
+        game, old = target
+        if slot is None or slot == old:
+            return
+        with self.lock:
+            if self.target is not target or self.closed.is_set():
+                return
+            self.target = None
+            self.changed.set()
+            self.updates.put(Update(ANALYZING_ECHO, clear=True, game=game, analyzing=True,
+                                    sequence=next(self.sequence), queued=timings.start()))
+            logging.debug("Equipment slot changed %d -> %d", old, slot)
+
+    def run(self):
+        from .capture import foreground_game
+        from .ocr import equipped_slot, slot_bounds
+        from PIL import Image
+        try:
+            from mss import MSS
+        except ImportError:
+            return  # Older installations still check slots on each OCR frame.
+        try:
+            with MSS() as screen:
+                while not self.closed.wait(.025):
+                    target = self.target
+                    if target is None:
+                        continue
+                    game, _ = target
+                    if foreground_game() != game:
+                        continue
+                    x, y, right, bottom = game.bounds
+                    l, t, r, b = slot_bounds(right - x, bottom - y)
+                    tick = timings.start()
+                    shot = screen.grab((x + l, y + t, x + r, y + b))
+                    strip = Image.frombytes("RGB", shot.size, shot.rgb)
+                    self.observe(target, equipped_slot(strip))
+                    timings.end("slot_probe", tick)
+        except Exception:
+            logging.exception("Equipment watcher stopped, continuing with frame checks")
+
+
 def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
     # Restart with fresh models and no stale signatures after a failed scan.
     delay = 1
@@ -95,7 +148,15 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
     while not stop.is_set():
         started = time.perf_counter()
         try:
-            _scan_session(updates, stop, capture, prefer_gpu, sequence)
+            watch = SlotWatch(updates, sequence)
+            if capture is capture_game:
+                threading.Thread(target=watch.run, daemon=True, name="Echo slot").start()
+            try:
+                _scan_session(updates, stop, capture, prefer_gpu, sequence, watch)
+            finally:
+                with watch.lock:
+                    watch.target = None
+                    watch.closed.set()
             return
         except Exception:
             if time.perf_counter() - started >= 30:
@@ -106,7 +167,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
             delay = min(delay * 2, 8)
 
 
-def _scan_session(updates, stop, capture, prefer_gpu, sequence):
+def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
     reader = None
     cpu_model = None
     gpu_model = None
@@ -130,7 +191,12 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
 
     def publish(update):
         nonlocal previous
-        if update != previous:
+        with watch.lock:
+            if watch.changed.is_set() or update == previous:
+                return
+            watch.target = None
+            if update.echo is not None and scored_signature is not None and scored_signature.slot is not None:
+                watch.target = (update.game, scored_signature.slot)
             updates.put(replace(update, sequence=next(sequence), started=started, queued=timings.start()))
             previous = update
 
@@ -146,7 +212,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
             publish(Update("等待鸣潮切换到前台"))
         return frame
 
-    def start_switch(game, *, keep_left=False):
+    def start_switch(game, *, keep_left=False, notify=True):
         nonlocal scored, pending, missed, retry_transition, review, started, blank_probes
         started = timings.start()
         review = None
@@ -154,7 +220,8 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
         missed = 0
         retry_transition = True
         blank_probes = 5 if BURST_ENABLED else 0
-        publish(Update(ANALYZING_ECHO, clear=True, game=game, analyzing=True, keep_left=keep_left))
+        if notify:
+            publish(Update(ANALYZING_ECHO, clear=True, game=game, analyzing=True, keep_left=keep_left))
 
     if prefer_gpu is not None:
         try:
@@ -165,6 +232,15 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
         updates.put(GpuStatus(gpu_available))
 
     while not stop.is_set():
+        if watch.changed.is_set():
+            watch.changed.clear()
+            # The observer has already sent the clear. Drop any in-flight
+            # result and its reference before reading the latest selection.
+            previous = None
+            settling = None
+            start_switch(last_game, notify=False)
+            # The ring can move before the stat panel has finished switching.
+            stop.wait(CARD_SETTLE_INTERVAL)
         # Only consecutive unchanged scans carry the idle timer forward.
         previous_since, stable_since = stable_since, None
         requested = gpu_available and prefer_gpu.is_set()
@@ -318,7 +394,10 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence):
                             quick_probes -= 1
                             stop.wait(.032 if quick_probes >= 8 else .070)
                         else:
-                            stop.wait(_watch_interval(stable_since))
+                            if watch.target is None or capture is not capture_game:
+                                stop.wait(_watch_interval(stable_since))
+                            else:
+                                watch.changed.wait(_watch_interval(stable_since))
                         continue
             review = None
             equipped_names = reader.equipped_names

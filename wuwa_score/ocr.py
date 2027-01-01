@@ -42,6 +42,7 @@ class PanelSignature:
     card: tuple[float, float] | None
     left_count: int = 0
     tuning: TuningSignature | None = None
+    slot: int | None = None
 
 
 def _stat_columns(width, height, echo):
@@ -63,6 +64,27 @@ def _text_signature(image, region):
     pixels = np.asarray(crop.convert("L").resize(size, Image.Resampling.BILINEAR))
     contrast = pixels - cv2.erode(pixels, None)
     return pixels, (pixels >= 155) & (contrast >= 30)
+
+
+# Sample the upper-left arc, away from COST, level and set badges.
+_angles = np.linspace(-1.4, .55, 41)[:, None]
+_radii = np.array([46, 35, 35, 35, 35])[:, None, None] + np.arange(-2, 3)
+_arc_x = np.rint(92 - _radii * np.cos(_angles)).astype(int) - 30
+_arc_y = np.rint(np.array([206, 345, 435, 525, 615])[:, None, None]
+                 + _radii * np.sin(_angles)).astype(int) - 145
+
+
+def slot_bounds(width, height):
+    scale = min(width / 1600, height / 900)
+    return tuple(round(x * scale) for x in (30, 145, 100, 650))
+
+
+def equipped_slot(strip):
+    pixels = np.asarray(strip.resize((70, 505), Image.Resampling.BILINEAR))
+    red, green, blue = pixels[_arc_y, _arc_x, :3].astype(np.int16).transpose(3, 0, 1, 2)
+    gold = (red > 165) & (green > 150) & (red - blue > 18)
+    matches = np.flatnonzero(gold.any(axis=2).sum(axis=1) >= 27)
+    return int(matches[0]) if len(matches) == 1 else None
 
 
 def _selected_card(image):
@@ -218,10 +240,13 @@ def echo_panel_signature(image, echo, *, secondary=False):
     # In single-panel mode the scanner checks comparison_icons_visible
     # separately. Never include the animated model in the stat signature.
     return PanelSignature(stats, title, None if tuning or secondary else _selected_card(image), left_count,
-                          _tuning_signature(image) if tuning and not secondary else None)
+                          _tuning_signature(image) if tuning and not secondary else None,
+                          None if tuning or secondary else equipped_slot(image.crop(slot_bounds(width, height))))
 
 
 def echo_identity_changed(before, after):
+    if before.slot is not None and after.slot is not None and before.slot != after.slot:
+        return True
     if before.card is not None and after.card is not None:
         if max(abs(old - new) for old, new in zip(before.card, after.card)) >= 8:
             return True
