@@ -613,6 +613,52 @@ class TestTemplatePreferences(unittest.TestCase):
             show(replace(upgraded, sub_rows=rows + (StatRow("暴击", 8.1, ""),)))
             self.assertEqual(window.active_template, default_template())
 
+    def test_switching_inventory_keeps_template_until_current_set_is_known(self):
+        from concurrent.futures import Future
+        from wuwa_score.scanner import Update
+
+        main = (StatRow("攻击%", 9.3, ""), StatRow("生命", 1185, ""))
+        first = Echo(1, main, (StatRow("攻击", 40, ""),), anchors=(StatAnchor(.8, .23),),
+                     set_name="血棘权欲之路")
+        second = replace(first, set_name="", sub_rows=(StatRow("暴击", 7.5, ""),))
+        with score_window() as window:
+            def show(update):
+                window.updates.put(update)
+                window.poll()
+
+            def start_details():
+                job = Future()
+                with patch.object(window.detail_pool, "submit", return_value=job):
+                    window.roll_due = None
+                    window.detail_due = -1
+                    window.poll_details()
+                return job
+
+            show(Update("详情", echo=first))
+            show(Update("切换", clear=True, analyzing=True))
+            self.assertEqual(window.active_template, "安娜")
+            show(Update("复核", echo=replace(second, review="复核中")))
+            self.assertEqual(window.overlay_template, "自动匹配 · 安娜")
+            show(Update("详情", echo=second, detail=object()))
+            self.assertEqual(window.overlay_template, "自动匹配 · 安娜")
+            self.assertEqual(window.echo.set_name, "")
+            self.assertEqual(window.score.current_score, calculate_echo_score("安娜", 1, main, second.sub_rows).current_score)
+            old = start_details()
+            show(Update("详情", echo=replace(second, sub_rows=()), detail=object()))
+            old.set_result(("熔光熊", "衔梦照世之心"))
+            window.poll_details()
+            self.assertEqual(window.active_template, "安娜")
+            job = start_details()
+            job.set_result(("熔光熊", "衔梦照世之心"))
+            window.poll_details()
+            self.assertEqual(window.active_template, "心")
+            show(Update("详情", echo=second, detail=object()))
+            self.assertEqual(window.active_template, "心")
+            job = start_details()
+            job.set_result(("", ""))
+            window.poll_details()
+            self.assertEqual(window.active_template, default_template())
+
     def test_late_set_ocr_only_enriches_matching_tuning_panel(self):
         from concurrent.futures import Future
         from wuwa_score.scanner import Update

@@ -108,6 +108,7 @@ class ScoreWindow:
         self.detail_due = None
         self.detail_source = None
         self.last_confirmed = None
+        self.last_confirmed_template = None
         self.detail_origin = None
         self.last_window = None
         self.transition_until = None
@@ -671,6 +672,7 @@ class ScoreWindow:
 
     def select_template(self, name):
         self.auto_match = self.saved_auto_match = name == AUTO_TEMPLATE
+        self.last_confirmed_template = None
         self.missing_query = ""
         self.template_message.grid_remove()
         if not self.auto_match:
@@ -1090,6 +1092,7 @@ class ScoreWindow:
         expired = self.transition_until is not None and now > self.transition_until
         if update.pulls is not None or update.left_only or changed_window or expired:
             self.last_confirmed = None
+            self.last_confirmed_template = None
             self.detail_origin = self.detail_source = self.detail_due = None
         if update.game:
             self.last_window = update.game.hwnd
@@ -1114,15 +1117,22 @@ class ScoreWindow:
             if not job.done():
                 return
             self.detail_job = None
+            relevant = source is self.echo or source is self.detail_origin
+            if source is self.detail_origin:
+                self.detail_origin = None
             if job.exception():
                 logging.warning("Optional Echo details unavailable: %s", job.exception())
-                return
-            name, group = job.result()
-            if (name or group) and (source is self.echo or source is self.detail_origin):
+                name, group = "", ""
+            else:
+                name, group = job.result()
+            if relevant and (name or group):
                 current = self.echo if source is self.echo else self.last_confirmed
                 enriched = replace(source, echo_name=name or source.echo_name, set_name=group or source.set_name)
                 if source is not current:
                     if not current or not same_tuning_echo(enriched, current):
+                        if self.auto_match and self.echo:
+                            self.render()
+                            self.refresh_overlay()
                         return
                     enriched = replace(current, echo_name=name or current.echo_name,
                                        set_name=group or current.set_name)
@@ -1137,11 +1147,14 @@ class ScoreWindow:
                     self.echo = enriched
                     self.echo_name.set(enriched.echo_name)
                     self.set_name.set(enriched.set_name)
-                    if group and self.auto_match and not enriched.automatic_template:
+                    if self.auto_match and not enriched.automatic_template:
                         self.render()
                         self.refresh_overlay()
                     elif self.analysis:
                         self.analysis.refresh()
+            elif relevant and self.echo and self.auto_match:
+                self.render()
+                self.refresh_overlay()
         if self.detail_due and monotonic() >= self.detail_due and self.roll_due is None:
             from .details import read_details
             self.detail_due = None
@@ -1179,7 +1192,11 @@ class ScoreWindow:
         self.left_score = self.pinned_score = None
         self.role_matched_template = self.set_matched_template = None
         if self.echo is None:
-            self.active_template = default_template() if self.auto_match else self.manual_template or default_template()
+            if self.auto_match:
+                self.set_matched_template = self.last_confirmed_template
+                self.active_template = self.last_confirmed_template or default_template()
+            else:
+                self.active_template = self.manual_template or default_template()
         self.policy_request = None
         self._render_current()
         if self.policy_cancel and self.policy_job[0] != self.policy_request:
@@ -1295,6 +1312,13 @@ class ScoreWindow:
                 self.role_matched_template = matched
                 if not matched:
                     self.set_matched_template = template_for_echo_set(echo)
+            # A detail frame arrives before its asynchronous set OCR. Reuse only
+            # the template, never the previous item's stats, role or set name.
+            if not echo.review and echo is self.last_confirmed:
+                if matched or self.set_matched_template or self.detail_origin is None:
+                    self.last_confirmed_template = matched or self.set_matched_template
+            if not matched and (echo.review or self.detail_origin is not None):
+                self.set_matched_template = self.set_matched_template or self.last_confirmed_template
             template = matched or self.set_matched_template or default_template()
         else:
             template = self.manual_template or default_template()
