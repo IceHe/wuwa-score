@@ -3,9 +3,9 @@ import tkinter as tk
 import webbrowser
 from tkinter import ttk
 
-from .overlay import difference, score_grade
+from .overlay import TIER_COLORS, difference, score_grade
 from .scoring import (current_points, double_crit_target_probability, format_probability, format_target_probability,
-                      next_rolls, rank_templates, SUBSTAT_TIERS, tier_rates)
+                      next_rolls, rank_templates, SUBSTAT_TIERS, tier_emphasis, tier_rates)
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 
 
@@ -75,6 +75,12 @@ class AnalysisWindow:
         tree.tag_configure("gain", foreground=ACCENT)
         tree.tag_configure("loss", foreground="#FF9393")
         tree.tag_configure("muted", foreground=MUTED)
+        self.legend = tk.Frame(win, bg=BG)
+        for level, label in zip(range(-2, 3), ("最低档", "偏低", "普通", "偏高", "最高档")):
+            color = TIER_COLORS[level]
+            tree.tag_configure(f"tier{level}", foreground=color)
+            tk.Label(self.legend, text=f"● {label}", fg=color, bg=BG,
+                     font=(FONT, 9, "bold")).pack(side="left", expand=True)
         tree.bind("<Double-1>", self.choose)
         tree.bind("<Return>", self.choose)
         tree.bind("<<TreeviewSelect>>", self.preview_history)
@@ -126,7 +132,7 @@ class AnalysisWindow:
         for index, (value, chance) in enumerate(rates, 1):
             label = str(int(value)) if name in ("攻击", "防御", "生命") else f"{value:.1f}%"
             self.table.insert("", "end", values=(f"{index}档", label, f"{chance:.4%}"),
-                              tags=("gain",) if index == len(rates) else ())
+                              tags=(f"tier{tier_emphasis(name, index)}",))
         self.note.set("调谐与频整使用相同的档位分布。表中概率按已抽中的副词条计算。")
 
     def refresh(self):
@@ -135,8 +141,10 @@ class AnalysisWindow:
                 self.pin.pack_forget()
                 self.clear.pack_forget()
                 self.rate_bar.pack(before=self.table_frame, fill="x", padx=16, pady=(0, 8))
+                self.legend.pack(after=self.table_frame, fill="x", padx=16, pady=(8, 0))
                 self.show_rates()
             return
+        self.legend.pack_forget()
         self.rate_bar.pack_forget()
         self.pin.pack(side="right")
         app = self.owner
