@@ -91,6 +91,32 @@ class TestTemplatePreferences(unittest.TestCase):
             window.check_templates()
             self.assertTrue(window.update_checks.empty())
 
+    def test_template_selector_clears_selection_and_restores_text_on_blur(self):
+        with score_window() as window:
+            root, selector = window.root, window.selector
+            root.deiconify()
+            root.update()
+
+            selector.focus_force()
+            root.update()
+            self.assertTrue(selector.selection_present())
+            window.goal_button.focus_set()
+            root.update()
+            self.assertEqual(root.focus_get(), window.goal_button)
+            self.assertFalse(selector.selection_present())
+
+            selector.focus_set()
+            root.update()
+            selector.set("守岸")
+            selector.selection_range(0, "end")
+            self.assertTrue(selector._is_open())
+            window.rows.event_generate("<ButtonPress-1>", x=2, y=2)
+            root.update()
+            self.assertEqual(root.focus_get(), root)
+            self.assertEqual(selector.get(), "自动匹配")
+            self.assertFalse(selector.selection_present())
+            self.assertFalse(selector._is_open())
+
     def test_missing_template_and_background_notice(self):
         with score_window() as window, patch.object(window, "start_update") as update:
             selector = window.selector

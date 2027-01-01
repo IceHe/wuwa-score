@@ -118,7 +118,11 @@ class TemplateSelector(ttk.Combobox):
         return "break"
 
     def _on_window_click(self, event):
-        if event.widget not in (self, self.missing, self.popup, self.suggestions, self.scrollbar):
+        if event.widget in (self, self.missing, self.popup, self.suggestions, self.scrollbar):
+            return
+        if self.focus_get() == self:
+            self.winfo_toplevel().focus_set()
+        else:
             self._hide()
 
     def _highlight(self, index):
@@ -158,6 +162,7 @@ class TemplateSelector(ttk.Combobox):
 
     def _cancel(self, _event):
         self._set_selection(self.selected)
+        self.selection_clear()
         return "break"
 
     def _on_result_click(self, event):
