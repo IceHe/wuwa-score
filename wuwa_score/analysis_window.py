@@ -168,7 +168,9 @@ class AnalysisWindow:
             self.table.configure(columns=())
             self.note.set("")
             return
-        self.title.set(f"{app.echo.cost} COST  ·  {app.score.current_score:.2f} 分  ·  {app.active_template}")
+        details = app.detail_text.get()
+        prefix = f"{details}  ·  " if details else ""
+        self.title.set(f"{app.echo.cost} COST  ·  {prefix}{app.score.current_score:.2f} 分  ·  {app.active_template}")
         (self.ranking, self.forecast, self.compare)[self.index]()
         self.table.yview_moveto(0)
 
@@ -187,15 +189,14 @@ class AnalysisWindow:
     def history(self):
         app = self.owner
         self.title.set(f"最近浏览  ·  按 {app.active_template} 重算")
-        self.columns(("COST", "第一主词条", "副词条", "当前分"), (54, 130, 236, 70))
+        self.columns(("COST", "声骸名称", "合鸣套装", "第一主词条", "当前分"), (48, 155, 125, 106, 66))
         self.summary.set(f"本次运行共 {len(app.history)} 条记录  ·  双击或按回车固定一件")
         self.note.set("单击查看数值。只保留最近 100 组不同的词条和数值。\n仅在内存中保留，清空列表不影响当前固定的声骸。")
         self.clear.configure(state="normal" if app.history else "disabled")
         for item in app.history:
             main = item.main_rows[0].stat_name if item.main_rows else "—"
-            stats = " · ".join(row.stat_name for row in item.sub_rows) or "未调谐"
             points = current_points(app.active_template, item)
-            self.table.insert("", "end", values=(item.cost, main, stats,
+            self.table.insert("", "end", values=(item.cost, item.echo_name or "—", item.set_name or "—", main,
                               f"{points:.2f}" if points is not None else "—"),
                               tags=("gain",) if item == app.pinned else ())
 

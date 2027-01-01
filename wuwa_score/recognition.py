@@ -78,6 +78,8 @@ class Echo:
     comparison_left: "Echo | None" = None
     comparison_pending: bool = False
     review: str = ""
+    echo_name: str = ""
+    set_name: str = ""
     confidences: tuple[float, ...] = field(default=(), compare=False, repr=False)
     conflicts: tuple[tuple[int, StatRow, float], ...] = field(default=(), compare=False, repr=False)
 

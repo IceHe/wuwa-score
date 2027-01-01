@@ -38,6 +38,7 @@ class Update:
     sequence: int = field(default=0, compare=False)
     started: float | None = field(default=None, compare=False)
     queued: float | None = field(default=None, compare=False)
+    detail: object = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -200,7 +201,12 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
             watch.target = None
             if update.echo is not None and scored_signature is not None and scored_signature.slot is not None:
                 watch.target = (update.game, scored_signature.slot)
-            updates.put(replace(update, sequence=next(sequence), started=started, queued=timings.start()))
+            detail = None
+            if (update.echo and not update.echo.review and update.echo.anchors
+                    and update.echo.anchors[0].left > .5 and hasattr(image, "crop")):
+                detail = image
+            updates.put(replace(update, sequence=next(sequence), started=started, queued=timings.start(),
+                                detail=detail))
             previous = update
 
     def take_frame():

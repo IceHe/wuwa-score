@@ -4,6 +4,8 @@ import logging
 import os
 from pathlib import Path
 import queue
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import subprocess
 import sys
 import tempfile
@@ -60,6 +62,10 @@ class ScoreWindow:
         self.echo = None
         self.analysis = None
         self.history = []
+        self.detail_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="Echo details")
+        self.detail_job = None
+        self.detail_due = None
+        self.detail_frame = None
         self.pinned = self.pinned_score = None
         self.pending_left = None
         self.left_score = None
@@ -200,18 +206,24 @@ class ScoreWindow:
         self.roll_key = None
         self.roll_due = None
         self.roll_hint = tk.StringVar()
-        self.cost = tk.StringVar()
-
+        self.cost = tk.StringVar(value="词条")
+        self.detail_text = tk.StringVar()
 
         self.rows = tk.Frame(content, bg=PANEL)
         self.rows.columnconfigure(0, weight=1)
         for column, (title, width) in enumerate(zip(("词条", "数值", "档位", "得分"), (156, 62, 45, 62))):
             self.rows.columnconfigure(column, minsize=width)
             anchor = "w" if column == 0 else "center"
+            if column == 0:
+                continue
             tk.Label(self.rows, text=title, anchor=anchor, bg=BG, fg=MUTED,
                      font=(FONT, 9, "bold"), padx=5, pady=4).grid(row=0, column=column, sticky="ew")
-        tk.Label(self.rows, textvariable=self.cost, bg=BG, fg=MUTED, font=(FONT, 9),
-                 padx=6).grid(row=0, column=0, sticky="e")
+        header = tk.Frame(self.rows, bg=BG)
+        header.grid(row=0, column=0, sticky="ew")
+        tk.Label(header, textvariable=self.cost, bg=BG, fg=MUTED, font=(FONT, 9, "bold"),
+                 padx=5, pady=4).pack(side="left")
+        tk.Label(header, textvariable=self.detail_text, bg=BG, fg=TEXT, font=(FONT, 8),
+                 anchor="w", width=1).pack(side="left", fill="x", expand=True)
         tk.Frame(self.rows, bg="#42576C", height=1).grid(row=3, column=0, columnspan=4, sticky="ew",
                                                        padx=5, pady=2)
         self.cells = []
@@ -753,6 +765,9 @@ class ScoreWindow:
             self.game = update.game
             self.analyzing = update.analyzing
             if update.echo is not None or update.clear:
+                self.detail_text.set("")
+                self.detail_frame = update.detail
+                self.detail_due = monotonic() + .35 if update.detail is not None else None
                 self.echo = update.echo
                 self.pulls = update.pulls
                 if self.echo and not self.echo.review:
@@ -766,6 +781,7 @@ class ScoreWindow:
             self.roll_due = None
             self.roll_hint.set(next_roll_hint(self.active_template, self.echo, self.score))
         self.refresh_overlay()
+        self.poll_details()
         if painted and painted.echo and painted.started is not None and self.overlay.drawn is not None:
             key = "preview" if (painted.echo.review or (painted.echo.comparison_left
                                  and painted.echo.comparison_left.review)) else "confirmed"
@@ -809,7 +825,34 @@ class ScoreWindow:
 
     @staticmethod
     def stat_snapshot(echo):
-        return Echo(echo.cost, echo.main_rows, echo.sub_rows)
+        return Echo(echo.cost, echo.main_rows, echo.sub_rows, echo_name=echo.echo_name, set_name=echo.set_name)
+
+    def poll_details(self):
+        if self.detail_job:
+            job, source, entry = self.detail_job
+            if not job.done():
+                return
+            self.detail_job = None
+            if job.exception():
+                logging.warning("Optional Echo details unavailable: %s", job.exception())
+                return
+            name, group = job.result()
+            if source is self.echo and (name or group):
+                self.echo = replace(source, echo_name=name, set_name=group)
+                self.detail_text.set(" · ".join(filter(None, (name, group))))
+                if self.history and self.history[0] is entry:
+                    enriched = replace(entry, echo_name=name, set_name=group)
+                    if enriched in self.history:
+                        self.history.remove(enriched)
+                    self.history[0] = enriched
+                if self.analysis:
+                    self.analysis.refresh()
+        if self.detail_due and monotonic() >= self.detail_due and self.roll_due is None:
+            from .details import read_details
+            self.detail_due = None
+            frame, self.detail_frame = self.detail_frame, None
+            if self.echo and self.pulls is None and self.history:
+                self.detail_job = (self.detail_pool.submit(read_details, frame), self.echo, self.history[0])
 
     def remember_echo(self, echo):
         # Store only the displayed stats, never frame data, equipment or account context.
@@ -864,7 +907,7 @@ class ScoreWindow:
             self.schedule_prediction()
         if self.pulls is not None:
             self.score = None
-            self.cost.set("")
+            self.cost.set("词条")
             self.pull_panel.grid(row=2, column=0, rowspan=2, sticky="nsew")
             tk.Misc.tkraise(self.pull_panel)
             self.draw_pulls()
@@ -897,7 +940,7 @@ class ScoreWindow:
             self.potential_probability.set("—")
             self.forecast.set(f"目标 {self.target:g} 分")
             self.advice.set("")
-            self.cost.set("")
+            self.cost.set("词条")
             return
 
         echo = self.echo
