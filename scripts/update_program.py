@@ -12,12 +12,13 @@ import sys
 import tempfile
 from zipfile import BadZipFile, ZipFile
 
+from wuwa_score.build_info import package_version
 from wuwa_score.git_support import ROOT, fetch, find_git, git_environment, install_git
 
 
 REPO_URL = "https://github.com/IceHe/wuwa-score"
 REPO_API = "https://api.github.com/repos/IceHe/wuwa-score"
-LATEST_RELEASE = f"{REPO_API}/releases/latest"
+COMMIT_FILE = Path("wuwa_score/_build_commit.txt")
 PROGRAM_FILES = {"LICENSE.txt", "NOTICE.md", "README.md", "install.cmd", "main.py",
                  "requirements.txt", "start.cmd"}
 PROGRAM_DIRS = {"docs", "scripts", "wuwa_score"}
@@ -40,13 +41,6 @@ def update_lock(root):
         yield
 
 
-def version_key(tag):
-    if not re.fullmatch(r"v\d{4}\.\d{2}\.\d{2}(?:\.\d+)?", tag):
-        raise ValueError(f"无法解析发布版本号 {tag!r}。")
-    components = [int(value) for value in tag[1:].split(".")]
-    return (*components, 0) if len(components) == 3 else tuple(components)
-
-
 def bundled_templates_available(installed):
     """Without Git, check the project's published scoring snapshot."""
     from scripts.update_xwuid_echo_templates import newer_templates
@@ -56,31 +50,48 @@ def bundled_templates_available(installed):
     return newer_templates(json.loads(installed.read_text(encoding="utf-8")), remote)
 
 
+def compare_main(base, head="main"):
+    comparison = json.loads(fetch(f"{REPO_API}/compare/{base}...{head}?per_page=1"))
+    if comparison["status"] == "diverged":
+        raise RuntimeError("当前版本与 main 已分叉，无法快进更新。")
+    return comparison if comparison["status"] == "ahead" else None
+
+
 def available_update(root, version):
-    """Read remote metadata only. Match the updater's release and main channels."""
-    if not (root / ".git").exists() and (root / VERSION_FILE).is_file():
-        _, tag = package_source(root)
-        return tag
-    commit = version.split(" · ")[-1]
-    if not re.fullmatch(r"[0-9a-f]{8,40}", commit):
-        return None
-    comparison = json.loads(fetch(f"{REPO_API}/compare/{commit}...main?per_page=1"))
-    return "main" if comparison["status"] == "ahead" else None
+    """Compare the installed commit, including installs from a release ZIP."""
+    if (root / ".git").exists():
+        base = version.split(" · ")[-1]
+        if not re.fullmatch(r"[0-9a-f]{8,40}", base):
+            return None
+    else:
+        tag, commit = package_version(root)
+        base = commit or tag.partition("+")[0]
+        if not base:
+            # Older source archives may only expose a short SHA in the label.
+            base = version.split(" · ")[-1]
+            if not re.fullmatch(r"[0-9a-f]{8,40}", base):
+                raise RuntimeError("无法确定本地提交，请点击更新软件获取最新版本。")
+    return "main" if compare_main(base) else None
 
 
 def package_source(root):
-    stamp = root / VERSION_FILE
-    if not stamp.is_file():
-        return f"{REPO_URL}/archive/refs/heads/main.zip", None
-    installed = stamp.read_text(encoding="utf-8").strip()
-    release = json.loads(fetch(LATEST_RELEASE))
-    tag = release["tag_name"]
-    if version_key(tag) <= version_key(installed):
-        return None, None
-    asset_name = f"wuwa-score-{tag}-windows-x64.zip"
-    if not any(asset["name"] == asset_name for asset in release["assets"]):
-        raise RuntimeError(f"GitHub Release 缺少 {asset_name}。")
-    return f"{REPO_URL}/releases/download/{tag}/{asset_name}", tag
+    """Pin the comparison, download and installed stamp to one main revision."""
+    version, installed = package_version(root)
+    head = json.loads(fetch(f"{REPO_API}/commits/main"))["sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise ValueError("GitHub 返回的提交号无效。")
+    if installed == head:
+        return None
+    tag, _, distance = version.partition("+")
+    base = installed or tag
+    if base:
+        comparison = compare_main(base, head)
+        if not comparison:
+            return None
+        if tag:
+            ahead = int(comparison["ahead_by"])
+            version = f"{tag}+{int(distance or 0) + ahead}"
+    return f"{REPO_URL}/archive/{head}.zip", head, version
 
 
 def stage_package(archive, stage):
@@ -124,7 +135,7 @@ def mark_dependencies(root):
 def apply_package(root, stage, backup, files):
     changed = []
     # Publish the version only after all files of that version are in place.
-    for relative in sorted(files, key=lambda path: (path == Path(VERSION_FILE), path)):
+    for relative in sorted(files, key=lambda path: (path == COMMIT_FILE, path == Path(VERSION_FILE), path)):
         source, destination = stage / relative, root / relative
         if destination.is_symlink() or not destination.resolve().is_relative_to(root):
             raise RuntimeError(f"更新路径指向安装目录之外或是链接 {relative}。")
@@ -157,16 +168,22 @@ def apply_package(root, stage, backup, files):
 
 
 def update_package(root):
-    url, tag = package_source(root)
-    if url is None:
+    source = package_source(root)
+    if source is None:
         return False
+    url, commit, version = source
     with tempfile.TemporaryDirectory(prefix="program-update-", dir=root / "cache") as directory:
         scratch = Path(directory)
         archive, stage = scratch / "package.zip", scratch / "stage"
         fetch(url, archive)
         files = stage_package(archive, stage)
-        if tag is not None:
-            (stage / VERSION_FILE).write_text(tag + "\n", encoding="utf-8")
+        stamp = stage / COMMIT_FILE
+        if stamp.exists() and stamp.read_text(encoding="utf-8").strip() not in (commit, "$Format:%H$"):
+            raise RuntimeError("下载的压缩包与目标提交不一致。")
+        stamp.write_text(commit + "\n", encoding="utf-8")
+        files.add(COMMIT_FILE)
+        if version:
+            (stage / VERSION_FILE).write_text(version + "\n", encoding="utf-8")
             files.add(Path(VERSION_FILE))
         return apply_package(root, stage, scratch / "backup", files)
 
@@ -205,6 +222,9 @@ def main(argv=None):
     parser.add_argument("--install-git", action="store_true", help="install project-local Git if needed")
     args = parser.parse_args(argv)
     with update_lock(ROOT):
+        if args.target == "program" and not (ROOT / ".git").exists():
+            print("PROGRAM_UPDATED" if update_package(ROOT) else "PROGRAM_CURRENT")
+            return
         git = find_git()
         if git is None and args.install_git:
             git = install_git()
@@ -216,7 +236,7 @@ def main(argv=None):
                             "--output", str(ROOT / "cache" / "live-templates.json")],
                            env=env, cwd=ROOT, check=True, timeout=300)
             return
-        changed = update_checkout(ROOT, git, env) if (ROOT / ".git").exists() else update_package(ROOT)
+        changed = update_checkout(ROOT, git, env)
         print("PROGRAM_UPDATED" if changed else "PROGRAM_CURRENT")
 
 

@@ -154,6 +154,7 @@ class ScoreWindow:
         self.available_updates = set()
         self.startup_check = None
         self.checking = set()
+        self.failed_checks = set()
         self.update_checks = queue.SimpleQueue()
         self.missing_query = ""
         root.title(self.base_title)
@@ -402,7 +403,8 @@ class ScoreWindow:
             if target in self.checking:
                 continue
             self.checking.add(target)
-            self.check_labels[target].set("检查中…")
+            self.failed_checks.discard(target)
+            self.update_status.set("检查中…")
             threading.Thread(target=check, name=f"{target} check", daemon=True).start()
 
     def on_tab_changed(self, event):
@@ -440,20 +442,39 @@ class ScoreWindow:
             logging.debug("Background version check failed", exc_info=True)
 
     def show_update_notice(self, target, available):
-        self.check_labels[target].set("有新版本" if available else "无更新")
+        if available is None:
+            self.failed_checks.add(target)
+            self.refresh_check_status()
+            return
+        self.failed_checks.discard(target)
         if available:
             self.available_updates.add(target)
         else:
             self.available_updates.discard(target)
-        self.program_button.configure(text="程序有更新" if "program" in self.available_updates else "更新软件")
-        self.update_button.configure(text="评分模板有更新" if "templates" in self.available_updates else "更新角色评分模板")
+        for key, button, label in (("program", self.program_button, "更新软件"),
+                                   ("templates", self.update_button, "更新角色评分模板")):
+            marked = key in self.available_updates
+            button.configure(text=f"●  {label}" if marked else label,
+                             style="Available.Score.TButton" if marked else "Score.TButton")
         if self.available_updates:
             self.update_notice.configure(text=self.notice_text())
             self.update_notice.grid()
         else:
             self.update_notice.grid_remove()
-        if self.update_job is None and not self.program_updated:
-            self.update_status.set(self.notice_text())
+        self.refresh_check_status()
+
+    def refresh_check_status(self):
+        if self.update_job is not None or self.program_updated:
+            return
+        if self.checking:
+            status = "检查中…"
+        elif self.failed_checks:
+            status = "检查失败"
+            if len(self.failed_checks) == 1:
+                status = ("软件" if "program" in self.failed_checks else "模板") + status
+        else:
+            status = "" if self.available_updates else "无更新"
+        self.update_status.set(status)
 
     def notice_text(self):
         if len(self.available_updates) == 2:
@@ -478,7 +499,7 @@ class ScoreWindow:
         self.target_entry.selection_range(0, "end")
 
     @staticmethod
-    def section(parent, title, status=None, *, heading_columns=2):
+    def section(parent, title, status=None, *, heading_columns=2, status_side="right"):
         frame = tk.Frame(parent, bg=PANEL, padx=10, pady=5)
         frame.pack(fill="x", pady=(0, 4))
         frame.columnconfigure((0, 1), weight=1, uniform="fields")
@@ -487,7 +508,7 @@ class ScoreWindow:
         tk.Label(heading, text=title, bg=PANEL, fg=ACCENT, font=(FONT, 10, "bold")).pack(side="left")
         if status is not None:
             tk.Label(heading, textvariable=status, bg=PANEL, fg=MUTED,
-                     font=(FONT, 9)).pack(side="right", padx=(8, 0))
+                     font=(FONT, 9)).pack(side=status_side, padx=(8, 0))
         return frame
 
     def create_settings(self):
@@ -568,7 +589,8 @@ class ScoreWindow:
         tk.Label(self.about, text="wuwa-score", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack()
         tk.Label(self.about, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 9)).pack(pady=(0, 18))
         self.update_status = tk.StringVar()
-        actions = self.section(self.about, "版本更新", self.update_status)
+        ttk.Style(self.root).configure("Available.Score.TButton", foreground=ACCENT, bordercolor=ACCENT)
+        actions = self.section(self.about, "版本更新", self.update_status, status_side="left")
         actions.configure(padx=12, pady=12)
         self.program_button = ttk.Button(actions, text="更新软件", style="Score.TButton",
                                          command=lambda: self.start_update("program"))
@@ -576,18 +598,13 @@ class ScoreWindow:
                                         command=lambda: self.start_update("templates"))
         self.program_button.grid(row=1, column=0, sticky="ew", padx=(0, 5), pady=(8, 0))
         self.update_button.grid(row=1, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
-        self.check_labels = {}
-        for column, target in enumerate(("program", "templates")):
-            status = self.check_labels[target] = tk.StringVar()
-            tk.Label(actions, textvariable=status, bg=PANEL, fg=ACCENT, font=(FONT, 9)).grid(
-                row=2, column=column, pady=(4, 0))
         self.tabs.bind("<<NotebookTabChanged>>", self.on_tab_changed, add="+")
         self.restart_button = ttk.Button(actions, text="重启", style="Score.TButton", command=self.restart)
-        self.restart_button.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.restart_button.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.template_note = tk.StringVar()
         self.template_message = tk.Label(actions, textvariable=self.template_note, anchor="w", bg=PANEL, fg=ACCENT,
                  font=(FONT, 9), wraplength=300)
-        self.template_message.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        self.template_message.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         self.template_message.grid_remove()
         credits = tk.Frame(self.about, background=BG)
         credits.pack(fill="x", padx=8, pady=(8, 0))
@@ -856,7 +873,7 @@ class ScoreWindow:
         if self.update_job is not None or self.program_updated:
             return
         title = "更新软件" if target == "program" else "更新角色评分模板"
-        install_git = find_git() is None
+        install_git = (target == "templates" or (ROOT / ".git").exists()) and find_git() is None
         if install_git:
             approved = messagebox.askyesno(
                 title,
@@ -886,7 +903,7 @@ class ScoreWindow:
             return
 
         self.checking.discard(target)
-        self.check_labels[target].set("")
+        self.failed_checks.discard(target)
         self.update_job = process, output, target, title
         self.restart_button.state(["disabled"])
         self.program_button.state(["disabled"])
@@ -919,7 +936,7 @@ class ScoreWindow:
             self.show_update_error(title, details[-1400:] or f"更新脚本退出，错误码 {code}")
         elif target == "program":
             self.version.set(build_label(ROOT))
-            self.update_status.set(self.notice_text() or "程序已是最新")
+            self.refresh_check_status()
         else:
             self.reload_updated_templates(title)
 
@@ -943,7 +960,8 @@ class ScoreWindow:
             self.missing_query = ""
         self.render()
         count = len(choices)
-        self.update_status.set(self.notice_text() or (f"已生效 · {count} 套" if changed else f"已是最新 · {count} 套"))
+        if changed:
+            self.update_status.set(f"已生效 · {count} 套")
 
     def show_update_error(self, title, details):
         self.update_status.set("更新失败")
@@ -954,10 +972,7 @@ class ScoreWindow:
             target, available = self.update_checks.get_nowait()
             if target in self.checking:
                 self.checking.remove(target)
-                if available is None:
-                    self.check_labels[target].set("检查失败")
-                else:
-                    self.show_update_notice(target, available)
+                self.show_update_notice(target, available)
         events = []
         for _ in range(64):
             try:

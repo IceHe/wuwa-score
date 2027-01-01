@@ -86,8 +86,9 @@ class TestTemplatePreferences(unittest.TestCase):
             window.update_checks.put(("program", False))
             window.update_checks.put(("templates", True))
             window.poll()
-            self.assertEqual(window.check_labels["program"].get(), "无更新")
-            self.assertEqual(window.check_labels["templates"].get(), "有新版本")
+            self.assertEqual(window.update_status.get(), "")
+            self.assertEqual(window.program_button.cget("text"), "更新软件")
+            self.assertEqual(window.update_button.cget("text"), "●  更新角色评分模板")
             window.open_settings()
             window.root.update()
             window.open_about()
@@ -96,8 +97,8 @@ class TestTemplatePreferences(unittest.TestCase):
             window.update_checks.put(("program", None))
             window.update_checks.put(("templates", False))
             window.poll()
-            self.assertEqual(window.check_labels["program"].get(), "检查失败")
-            self.assertEqual(window.check_labels["templates"].get(), "无更新")
+            self.assertEqual(window.update_status.get(), "软件检查失败")
+            self.assertEqual(window.update_button.cget("text"), "更新角色评分模板")
             self.assertFalse(window.available_updates)
 
     def test_template_check_delivers_notice_and_ignores_late_results(self):
@@ -180,10 +181,13 @@ class TestTemplatePreferences(unittest.TestCase):
             window.update_checks.put(("templates", True))
             window.poll()
             self.assertEqual(window.update_notice.cget("text"), "程序和模板有更新")
+            self.assertEqual(window.program_button.cget("text"), "●  更新软件")
+            self.assertEqual(window.update_button.cget("text"), "●  更新角色评分模板")
             window.show_update_notice("program", False)
             self.assertEqual(window.update_notice.cget("text"), "评分模板有更新")
             window.show_update_notice("templates", False)
             self.assertFalse(window.update_notice.winfo_manager())
+            self.assertEqual(window.update_status.get(), "无更新")
             self.assertEqual(window.root.title(), window.base_title)
 
     def test_stat_table_keeps_seven_rows_when_window_grows(self):

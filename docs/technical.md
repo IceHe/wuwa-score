@@ -80,7 +80,7 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 .\.venv\Scripts\python.exe -m scripts.update_program templates
 ```
 
-Git 检出沿当前分支的上游快进更新。带 `.release-version` 的安装包跟进最新的正式 Release。通过 GitHub 的「Code」菜单下载的源码目录跟进 `main` 的源码压缩包。程序更新保留现有 Python 环境和本地权重。安装脚本或依赖清单有变化时，下次通过 `start.cmd` 启动会先运行安装脚本。
+Git 检出沿当前分支的上游快进更新。发布包和源码压缩包都按提交更新至 `main`，通过 GitHub API 比较当前提交并下载指定 SHA 的压缩包。旧发布包缺少 SHA 时按标签比较。发布包版本号后的 `+N` 表示从安装标签到当前提交的距离。程序更新保留现有 Python 环境和本地权重。安装脚本或依赖清单有变化时，下次通过 `start.cmd` 启动会先运行安装脚本。
 
 缺少 Git 时，窗口在获得用户确认后安装官方 MinGit，并核验 SHA-256。命令行可显式追加 `--install-git`。便携版安装在项目的 `.runtime` 中。
 

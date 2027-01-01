@@ -17,6 +17,14 @@ def _read_stamp(path):
         return ""
 
 
+def package_version(root):
+    version = _read_stamp(root / ".release-version")
+    commit = _read_stamp(root / "wuwa_score" / "_build_commit.txt")
+    if not re.fullmatch(rf"{_RELEASE}(?:\+\d+)?", version):
+        version = ""
+    return version, commit if re.fullmatch(_COMMIT, commit) else ""
+
+
 def build_label(root):
     checkout = (root / ".git").exists()
     if checkout and (git := find_git(root)):
@@ -41,8 +49,5 @@ def build_label(root):
     if checkout:
         return "开发版 · SHA 未知"
 
-    version = _read_stamp(root / ".release-version")
-    commit = _read_stamp(root / "wuwa_score" / "_build_commit.txt")
-    version = version if re.fullmatch(_RELEASE, version) else "开发版"
-    commit = commit[:8] if re.fullmatch(_COMMIT, commit) else "SHA 未知"
-    return f"{version} · {commit}"
+    version, commit = package_version(root)
+    return f"{version or '开发版'} · {commit[:8] or 'SHA 未知'}"
