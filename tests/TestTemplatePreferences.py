@@ -225,6 +225,29 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertFalse(window.overlay_enabled.get())
             self.assertTrue(window.prefer_gpu.is_set())
 
+    def test_main_window_gpu_switch_requires_support(self):
+        from wuwa_score.scanner import GpuStatus
+
+        with score_window() as window:
+            self.assertEqual(window.gpu_button.winfo_toplevel(), window.root)
+            self.assertTrue(window.gpu_button.instate(("disabled",)))
+            window.updates.put(GpuStatus(False))
+            window.poll()
+            self.assertTrue(window.gpu_button.instate(("disabled",)))
+            window.gpu_button.invoke()
+            self.assertFalse(window.prefer_gpu.is_set())
+
+            window.updates.put(GpuStatus(True))
+            window.poll()
+            self.assertFalse(window.gpu_button.instate(("disabled",)))
+            window.gpu_button.invoke()
+            self.assertTrue(window.prefer_gpu.is_set())
+
+            window.updates.put(GpuStatus(False))
+            window.poll()
+            self.assertTrue(window.gpu_button.instate(("disabled",)))
+            self.assertFalse(window.prefer_gpu.is_set())
+
     def test_unmatched_echo_uses_last_match_until_a_new_role_is_recognized(self):
         echo = Echo(3, (), (StatRow("暴击", 10.5, "10.5%"),))
         with score_window() as window:

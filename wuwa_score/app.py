@@ -79,6 +79,10 @@ class ScoreWindow:
         self.restarting = False
         self.analyzing = False
         self.prefer_gpu = threading.Event()
+        self.gpu_selected = tk.BooleanVar(value=switches["prefer_gpu"])
+        if self.gpu_selected.get():
+            self.prefer_gpu.set()
+        self.gpu_active = False
 
         self.base_title = "wuwa-score · 声骸评分"
         self.available_updates = set()
@@ -153,11 +157,18 @@ class ScoreWindow:
             command=self.toggle_topmost,
         ).grid(row=1, column=2, padx=(8, 0), pady=(8, 0))
 
+        recognition_controls = tk.Frame(controls, bg=BG)
+        recognition_controls.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.gpu_button = ttk.Checkbutton(
+            recognition_controls, style="Score.TCheckbutton", text="优先使用 GPU",
+            variable=self.gpu_selected, command=self.select_gpu, state="disabled",
+        )
+        self.gpu_button.pack(side="left", padx=(0, 8))
         self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
         ttk.Checkbutton(
-            controls, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
+            recognition_controls, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
             command=self.toggle_overlay,
-        ).grid(row=1, column=0, columnspan=2, sticky="e", pady=(8, 0))
+        ).pack(side="right")
 
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 4))
@@ -251,7 +262,10 @@ class ScoreWindow:
         self.installed_version = build_label(ROOT)
         self.version = tk.StringVar(value=self.installed_version)
         self.gpu_status = tk.StringVar(value="正在检测 GPU…")
-        self.create_settings(switches)
+        tk.Label(
+            footer, textvariable=self.gpu_status, bg=PANEL, fg=MUTED, font=(FONT, 9),
+        ).grid(row=0, column=2, padx=(8, 0))
+        self.create_settings()
 
         root.update_idletasks()
         width = max(390, root.winfo_reqwidth())
@@ -340,7 +354,7 @@ class ScoreWindow:
         self.target_entry.focus_set()
         self.target_entry.selection_range(0, "end")
 
-    def create_settings(self, switches):
+    def create_settings(self):
         dialog = self.settings = tk.Toplevel(self.root, bg=BG)
         dialog.withdraw()
         dialog.title("评分与程序设置")
@@ -352,8 +366,6 @@ class ScoreWindow:
         style.configure("Apply.Score.TButton", background=ACCENT, foreground=BG, bordercolor=ACCENT,
                         lightcolor=ACCENT, darkcolor=ACCENT, font=(FONT, 9, "bold"))
         style.map("Apply.Score.TButton", background=[("pressed", "#5ABDAF"), ("active", "#96F1E2")])
-        style.configure("Panel.Score.TCheckbutton", background=PANEL, indicatorbackground=BG)
-        style.map("Panel.Score.TCheckbutton", background=[("active", PANEL)])
 
         content = tk.Frame(dialog, bg=BG, padx=14, pady=12)
         content.pack(fill="both", expand=True)
@@ -391,20 +403,6 @@ class ScoreWindow:
             row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
         pair(ttk.Button(goals, text="等级设置", style="Score.TButton", command=self.edit_grades),
              ttk.Button(goals, text="应用目标", style="Apply.Score.TButton", command=self.apply_goals), 4)
-
-        gpu_controls = section("文字识别")
-        self.gpu_selected = tk.BooleanVar(value=switches["prefer_gpu"])
-        if self.gpu_selected.get():
-            self.prefer_gpu.set()
-        self.gpu_active = False
-        self.gpu_button = ttk.Checkbutton(
-            gpu_controls, style="Panel.Score.TCheckbutton", text="优先使用 GPU",
-            variable=self.gpu_selected, command=self.select_gpu,
-        )
-        self.gpu_button.state(["disabled"])
-        self.gpu_button.grid(row=1, column=0, sticky="w", pady=(8, 0))
-        tk.Label(gpu_controls, textvariable=self.gpu_status, bg=PANEL, fg=MUTED,
-                 font=(FONT, 9)).grid(row=1, column=1, sticky="e", pady=(8, 0))
 
         self.update_status = tk.StringVar()
         actions = section("版本更新", self.update_status)
