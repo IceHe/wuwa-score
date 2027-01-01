@@ -95,14 +95,13 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             root, table = window.root, window.rows
             root.deiconify()
-            for i in range(7):
-                last = table.insert("", "end", values=(str(i),))
+            last = window.cells[-1][0]
             for size in ("390x700", "510x950", "390x700"):
                 root.geometry(size)
                 root.update()
                 self.assertLessEqual(root.winfo_height(), max(root.minsize()[1], root.winfo_reqheight()))
                 self.assertEqual(table.winfo_height(), table.winfo_reqheight())
-                self.assertTrue(table.bbox(last))
+                self.assertLessEqual(last.winfo_y() + last.winfo_height(), table.winfo_height())
 
     def test_compact_dashboard_and_settings(self):
         self.path.parent.mkdir()
@@ -471,8 +470,13 @@ class TestTemplatePreferences(unittest.TestCase):
                 warning = "主词条疑似无效" if review else "主词条无效"
                 self.assertIn(warning, window.advice.get())
                 self.assertIsNone(window.roll_key)
-                tags = [window.rows.item(i, "tags")[0] for i in window.rows.get_children()]
-                self.assertEqual(tags[:5], ["invalid", "main", "core", "muted", "useful"])
+                tags = window.score.row_styles
+                from wuwa_score.overlay import TIER_COLORS
+                self.assertEqual(window.cells[2][2].cget("text"), "3档")
+                self.assertEqual(window.cells[2][2].cget("fg"), TIER_COLORS[0])
+                self.assertEqual(window.cells[2][3].cget("fg"), SCORE_COLORS["core"])
+                self.assertIn("bold", window.cells[2][3].cget("font"))
+                self.assertEqual(window.cells[3][3].cget("fg"), SCORE_COLORS["muted"])
                 for mode in app.MODES:
                     window.overlay._paint(1600, 900, window.echo, window.score, "模板", mode=mode,
                                           roll_hint="下条若出暴击", gain="" if review else "本次 +1 分")

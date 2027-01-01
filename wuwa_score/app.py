@@ -19,7 +19,7 @@ from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
 from .git_support import find_git
-from .overlay import STAT_COLORS, CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
+from .overlay import TIER_COLORS, STAT_COLORS, score_ink, CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
 from .preferences import (DEFAULT_LIMITS, MODES, load_template_preferences, parse_goals,
                           parse_limits, save_template_preferences)
 from .recognition import Echo
@@ -209,16 +209,23 @@ class ScoreWindow:
         tk.Label(scores, textvariable=self.cost, bg=BG, fg=MUTED, font=(FONT, 9),
                  anchor="w").grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
-        columns = ("stat", "value", "tier", "score")
-        self.rows = ttk.Treeview(content, columns=columns, show="headings", height=7,
-                                 selectmode="none")
-        for column, label, width in zip(columns, ("词条", "数值", "档位", "得分"),
-                                        (156, 62, 45, 62)):
-            self.rows.heading(column, text=label, anchor="w" if column == "stat" else "center")
-            self.rows.column(column, width=width, minwidth=width, stretch=column == "stat",
-                             anchor="w" if column == "stat" else "center")
-        for style, color in STAT_COLORS.items():
-            self.rows.tag_configure(style, foreground=color)
+        self.rows = tk.Frame(content, bg=PANEL)
+        self.rows.columnconfigure(0, weight=1)
+        for column, (title, width) in enumerate(zip(("词条", "数值", "档位", "得分"), (156, 62, 45, 62))):
+            self.rows.columnconfigure(column, minsize=width)
+            anchor = "w" if column == 0 else "center"
+            tk.Label(self.rows, text=title, anchor=anchor, bg=BG, fg=MUTED,
+                     font=(FONT, 9, "bold"), padx=5, pady=4).grid(row=0, column=column, sticky="ew")
+        self.cells = []
+        for index in range(7):
+            self.rows.rowconfigure(index + 1, minsize=28)
+            cells = []
+            for column in range(4):
+                cell = tk.Label(self.rows, bg=PANEL, anchor="w" if column == 0 else "center",
+                                font=(FONT, 9), padx=5, bd=0)
+                cell.grid(row=index + 1, column=column, sticky="nsew")
+                cells.append(cell)
+            self.cells.append(cells)
         self.rows.grid(row=3, column=0, sticky="new")
         self.pull_panel = tk.Canvas(content, background=BG, width=1, height=1,
                                     highlightthickness=0)
@@ -852,7 +859,9 @@ class ScoreWindow:
             self.draw_pulls()
             return
         self.pull_panel.grid_remove()
-        self.rows.delete(*self.rows.get_children())
+        for cells in self.cells:
+            for cell in cells:
+                cell.configure(text="")
         done = self.echo is not None and not self.echo.review and len(self.echo.sub_rows) == 5
         self.potential_title.configure(text="目标分" if done else "理论最高")
         self.detail_titles[0].configure(text="双暴" if done else "双暴概率")
@@ -919,13 +928,19 @@ class ScoreWindow:
         self.cost.set(f"{echo.cost} COST   ·   {self.applied_template_label}")
         for index, (row, points) in enumerate(zip(echo.main_rows + echo.sub_rows, score.row_scores)):
             main = index < len(echo.main_rows)
-            tier = "主词条" if main else ""
-            if not main and (roll := substat_tier(row.stat_name, row.value)):
+            style = score.row_styles[index]
+            color = STAT_COLORS[style]
+            name, value, tier, points_label = self.cells[index]
+            name.configure(text=row.stat_name, fg=color)
+            value.configure(text=row.value_text, fg=color)
+            if main:
+                tier.configure(text="主词条", fg=color)
+            elif roll := substat_tier(row.stat_name, row.value):
                 rank = roll[0]
-                mark = {-2: "▼", -1: "↓", 0: "", 1: "↑", 2: "▲"}[tier_emphasis(row.stat_name, rank)]
-                tier = f"{rank}档{mark}"
-            self.rows.insert("", "end", values=(row.stat_name, row.value_text, tier, f"{points:.2f}"),
-                             tags=(score.row_styles[index],))
+                ink = TIER_COLORS[tier_emphasis(row.stat_name, rank)]
+                tier.configure(text=f"{rank}档", fg=color if style == "muted" else ink)
+            ink, face = score_ink(style, points, (FONT, 9, "bold"), (FONT, 9))
+            points_label.configure(text=f"{points:.2f}", fg=ink, font=face)
 
 
 def run(template):
