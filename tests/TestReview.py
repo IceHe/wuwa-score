@@ -86,6 +86,25 @@ class TestReview(unittest.TestCase):
         result = Review(pending, image).step(image, model)
         self.assertEqual(result.comparison_left.review, "")
 
+    def test_manual_rescan_reads_same_panel_again(self):
+        from threading import Event
+        request = Event()
+        frames = [frame()] * 14
+        queue = SimpleQueue()
+        game = GameWindow(1, (0, 0, 1600, 900))
+        reader = Mock(equipped_names=(), panel_seen=True)
+        reader.read.return_value = replace(example(), confidences=(1.,)*3)
+
+        def capture():
+            if len(frames) == 7:
+                request.set()
+            return (frames.pop(), game) if frames else None
+
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(queue, Mock(is_set=lambda: not frames), capture=capture, rescan=request)
+        self.assertEqual(reader.read.call_count, 2)
+        self.assertIsNone(reader.read.call_args.kwargs["reference"])
+
     def test_retry_uncertain_on_stable_panel(self):
         frames = [frame()] * 14
         queue = SimpleQueue()

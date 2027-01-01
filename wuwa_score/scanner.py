@@ -142,7 +142,7 @@ class SlotWatch:
             logging.exception("Equipment watcher stopped, continuing with frame checks")
 
 
-def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
+def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None, rescan=None):
     # Restart with fresh models and no stale signatures after a failed scan.
     delay = 1
     sequence = count(1)
@@ -154,7 +154,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
             if client is not None:
                 threading.Thread(target=watch.run, daemon=True, name="Echo slot").start()
             try:
-                _scan_session(updates, stop, client or capture, prefer_gpu, sequence, watch)
+                _scan_session(updates, stop, client or capture, prefer_gpu, sequence, watch, rescan)
             finally:
                 with watch.lock:
                     watch.target = None
@@ -171,7 +171,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None):
             delay = min(delay * 2, 8)
 
 
-def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
+def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=None):
     reader = None
     cpu_model = None
     gpu_model = None
@@ -243,6 +243,10 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
         updates.put(GpuStatus(gpu_available))
 
     while not stop.is_set():
+        if rescan is not None and rescan.is_set():
+            rescan.clear()
+            previous = settling = None
+            start_switch(last_game)
         if watch.changed.is_set():
             watch.changed.clear()
             # The observer has already sent the clear. Drop any in-flight
@@ -378,7 +382,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
                                 time.monotonic() >= retry_review_at and review_status(scored.echo) == UNCERTAIN):
                             retry_review_at = None
                             retried_review = True
-                            review = Review(provisional(scored.echo), image)
+                            review = Review(provisional(scored.echo), image, tight=True)
                         if review is not None:
                             tick = timings.start()
                             candidate = review.step(None if preview else image, reader.model)

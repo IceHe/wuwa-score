@@ -133,8 +133,9 @@ def review_status(echo):
 
 class Review:
     """One pending selection. Run one batched pass per call on the scanner thread."""
-    def __init__(self, echo, image):
+    def __init__(self, echo, image, *, tight=False):
         self.echo = echo
+        self.tight = tight
         self.ballots = {}
         self.original_cells = {}
         self.attempt = 0
@@ -169,6 +170,11 @@ class Review:
                 source = pixel_key(cells)
                 votes = self.ballots[side, index]
                 work.append((votes, source, panel.cost, index, len(batch), len(cells)))
+                if self.tight and index >= 2 and len(cells) == 2:
+                    # Reduce vertical whitespace around short labels such as "+ 攻击".
+                    label, number = cells
+                    margin = round(label.height * .15)
+                    cells = (label.crop((0, margin, label.width, label.height - margin)), number)
                 batch.extend(cell_image(cell, method == "contrast") for cell in cells)
         if batch:
             results = model.text_recognizer(batch)

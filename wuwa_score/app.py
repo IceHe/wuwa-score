@@ -342,8 +342,14 @@ class ScoreWindow:
         self.pull_panel.bind("<Map>", self.draw_pulls)
         tk.Label(self.pull_tab, text="月相和星声合计每 160 点折算 1 抽。\n限定角色券和武器券分别使用，常驻池共用常驻券。",
                  bg=PANEL, fg=MUTED, justify="left", font=(FONT, 9), pady=10).pack(fill="x")
-        ttk.Button(content, text="声骸分析", style="Score.TButton", command=self.open_analysis).grid(
-            row=5, column=0, sticky="ew", pady=(8, 0))
+        self.rescan = threading.Event()
+        actions = tk.Frame(content, bg=BG)
+        actions.grid(row=5, column=0, sticky="ew", pady=(8, 0))
+        actions.columnconfigure((0, 1), weight=1, uniform="actions")
+        ttk.Button(actions, text="重新识别", style="Score.TButton", command=self.rescan.set).grid(
+            row=0, column=0, sticky="ew", padx=(0, 4))
+        ttk.Button(actions, text="声骸分析", style="Score.TButton", command=self.open_analysis).grid(
+            row=0, column=1, sticky="ew", padx=(4, 0))
 
         footer = tk.Frame(root, bg=PANEL, padx=8, pady=3)
         footer.grid(row=1, column=0, sticky="ew", padx=14, pady=(0, 10))
@@ -1266,7 +1272,7 @@ def run(template):
     stop = threading.Event()
     window = ScoreWindow(root, template, updates)
     worker = threading.Thread(target=scan_live, args=(updates, stop),
-                              kwargs={"prefer_gpu": window.prefer_gpu}, name="Echo OCR")
+                              kwargs={"prefer_gpu": window.prefer_gpu, "rescan": window.rescan}, name="Echo OCR")
     worker.start()
     root.after(1500, window.start_checks)
     try:
