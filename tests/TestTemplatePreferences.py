@@ -200,6 +200,17 @@ class TestTemplatePreferences(unittest.TestCase):
                 positions.add((panel.winfo_height(), window.rows.winfo_y()))
             self.assertEqual(len(positions), 1)
 
+    def test_tab_hit_areas_stay_aligned_when_selected(self):
+        with score_window() as window:
+            tabs = window.tabs
+            window.root.deiconify()
+            positions = []
+            for index in range(4):
+                tabs.select(index)
+                window.root.update()
+                positions.append([tabs.tk.call(tabs, "identify", "tab", x, 15) for x in range(tabs.winfo_width())])
+            self.assertTrue(all(row == positions[0] for row in positions))
+
     def test_tabs_keep_selection_during_pull_updates(self):
         from wuwa_score.convene import Pulls
 

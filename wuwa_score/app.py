@@ -189,11 +189,20 @@ class ScoreWindow:
         style.configure("Panel.Score.Link.TButton", background=PANEL)
         style.map("Panel.Score.Link.TButton", background=[("active", PANEL)])
 
-        style.configure("Score.TNotebook", background=BG, borderwidth=0, tabmargins=0)
-        style.configure("Score.TNotebook.Tab", background=PANEL, foreground=MUTED,
-                        font=(FONT, 10, "bold"), padding=(18, 7), borderwidth=0)
-        style.map("Score.TNotebook.Tab", background=[("selected", ACCENT), ("active", "#273748")],
-                  foreground=[("selected", BG), ("active", TEXT)], expand=[("selected", (0, 0, 0, 0))])
+        style.configure("Score.TNotebook", background=BG, tabmargins=0,
+                        bordercolor=BG, lightcolor=BG, darkcolor=BG)
+        tab = "Score.TNotebook.Tab"
+        # Replace clam's dotted focus rectangle with a focus tint.
+        label = ("Notebook.label", {"sticky": ""})
+        padding = ("Notebook.padding", {"sticky": "nsew", "children": [label]})
+        style.layout(tab, [("Notebook.tab", {"sticky": "nsew", "children": [padding]})])
+        style.configure(tab, background=PANEL, foreground=MUTED, bordercolor=BG, darkcolor=BG,
+                        font=(FONT, 10, "bold"), width=6, anchor="center")
+        # Override clam's smaller, asymmetric padding for selected tabs.
+        colors = [("selected", "focus", "#96F1E2"), ("selected", ACCENT), ("active", "#273748"), ("!selected", PANEL)]
+        style.map(tab, padding=[("selected", (19, 7)), ("!selected", (19, 7))],
+                  background=colors, lightcolor=colors, foreground=[("selected", BG), ("active", TEXT)],
+                  expand=[("selected", (0, 0, 0, 0))])
         self.tabs = ttk.Notebook(root, style="Score.TNotebook")
         self.tabs.grid(row=0, column=0, sticky="nsew", padx=14, pady=(10, 0))
         self.tabs.enable_traversal()
