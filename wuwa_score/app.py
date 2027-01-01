@@ -38,6 +38,45 @@ PROJECT_URL = "https://wuwa.icehe.life/wuwa-score"
 AUTHOR_URL = "https://wuwa.icehe.life/wuwa-score"
 
 
+def work_areas(root):
+    """Windows monitor work areas in virtual desktop coordinates, primary first."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class MonitorInfo(ctypes.Structure):
+            _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT),
+                        ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+
+        areas = []
+        callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
+                                      ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+        @callback
+        def collect(handle, dc, rect, data):
+            info = MonitorInfo()
+            info.size = ctypes.sizeof(info)
+            if ctypes.windll.user32.GetMonitorInfoW(wintypes.HANDLE(handle), ctypes.byref(info)):
+                work = info.work
+                areas.insert(0 if info.flags & 1 else len(areas),
+                             (work.left, work.top, work.right, work.bottom))
+            return True
+
+        if ctypes.windll.user32.EnumDisplayMonitors(None, None, collect, 0) and areas:
+            return areas
+    return [(0, 0, root.winfo_screenwidth(), root.winfo_screenheight())]
+
+
+def startup_position(saved, width, height, areas):
+    if saved is not None:
+        x, y = saved
+        for left, top, right, bottom in areas:
+            if left <= x and top <= y and x + width <= right and y + height <= bottom:
+                return saved
+    left, top, right, bottom = areas[0]
+    return left + max(0, (right - left - width) // 2), top + max(0, min(48, bottom - top - height))
+
+
 def launch_after_exit():
     # Let the old process release OCR DLLs before start.cmd updates dependencies.
     launcher = ROOT / "start.cmd"
@@ -76,6 +115,8 @@ class ScoreWindow:
         switches = dict(topmost=False, overlay_enabled=True, prefer_gpu=True)
         (self.saved_template, automatic, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
+        self.window_position = switches.get("window_position")
+        self.position_timer = None
         manual_template = template or self.saved_template
         self.manual_template = manual_template if manual_template in choices else None
         self.last_matched_template = None
@@ -278,10 +319,16 @@ class ScoreWindow:
 
         root.update_idletasks()
         width = max(390, root.winfo_reqwidth())
-        offset = max(0, (root.winfo_screenwidth() - width) // 2)
+        areas = work_areas(root)
+        border = max(0, root.winfo_rootx() - root.winfo_x())
+        title = max(0, root.winfo_rooty() - root.winfo_y())
         height = min(root.winfo_reqheight(), root.winfo_screenheight() - 90)
         root.maxsize(root.maxsize()[0], max(root.minsize()[1], height))
-        root.geometry(f"{width}x{height}+{offset}+48")
+        x, y = startup_position(self.window_position, width + 2 * border, height + title + border, areas)
+        # Tk interprets a bare minus as a distance from the right or bottom edge.
+        root.geometry(f"{width}x{height}+{x}+{y}")
+        root.bind("<Configure>", self.track_position, add="+")
+        root.protocol("WM_DELETE_WINDOW", self.close)
         self.overlay = ScoreOverlay(root)
         root.after(60, self.poll)
 
@@ -534,12 +581,33 @@ class ScoreWindow:
         self.save_preferences()
         self.render()
 
+    def track_position(self, event):
+        if event.widget is not self.root or self.root.state() != "normal":
+            return
+        if self.position_timer is not None:
+            self.root.after_cancel(self.position_timer)
+        self.position_timer = self.root.after(400, self.remember_position)
+
+    def remember_position(self):
+        self.position_timer = None
+        if self.root.state() == "normal":
+            position = self.root.winfo_x(), self.root.winfo_y()
+            if position != self.window_position:
+                self.window_position = position
+                self.save_preferences()
+
+    def close(self):
+        if self.position_timer is not None:
+            self.root.after_cancel(self.position_timer)
+        self.remember_position()
+        self.root.destroy()
+
     def save_preferences(self):
         try:
             save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, not self.fixed_template.get(),
                                       self.target, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
-                                      prefer_gpu=self.gpu_preference)
+                                      prefer_gpu=self.gpu_preference, window_position=self.window_position)
         except OSError:
             logging.exception("Could not save scoring template preferences")
 
@@ -623,7 +691,7 @@ class ScoreWindow:
             messagebox.showerror("重启失败", str(error), parent=self.dialog_parent())
             return
         self.restarting = True
-        self.root.destroy()
+        self.close()
 
     def start_update(self, target):
         if self.update_job is not None or self.program_updated:

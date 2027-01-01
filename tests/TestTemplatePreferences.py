@@ -31,6 +31,33 @@ class TestTemplatePreferences(unittest.TestCase):
         self.path = Path(directory) / "cache" / "score-preferences.json"
         self.enterContext(patch.object(app, "TEMPLATE_PREFERENCES", self.path))
 
+    def test_restore_on_secondary_and_reset_when_outside_work_area(self):
+        primary = (0, 0, 1920, 1040)
+        secondary = (-1600, -200, 0, 700)
+        for point in ((-1600, -200), (-400, 100), (1520, 440)):
+            self.assertEqual(app.startup_position(point, 400, 600, [primary, secondary]), point)
+        for point in (None, (-400, 100), (1521, 440), (20, 441), (30, -1)):
+            self.assertEqual(app.startup_position(point, 400, 600, [primary]), (760, 48))
+
+    def test_main_window_remembers_last_move_and_resets_invalid_coordinates(self):
+        with score_window() as window:
+            root = window.root
+            root.deiconify()
+            root.update_idletasks()
+            root.geometry("+51+53")
+            root.update_idletasks()
+            window.remember_position()
+        with score_window() as window:
+            self.assertTrue(window.root.geometry().endswith("+51+53"))
+            window.save_preferences()
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["window_position"], [51, 53])
+        for invalid in ([99999, -99999], ["x", 3], [False, 12], [1]):
+            saved["window_position"] = invalid
+            self.path.write_text(json.dumps(saved), encoding="utf-8")
+            with score_window() as window:
+                self.assertTrue(window.root.geometry().endswith("+48"))
+
     def test_legacy_thresholds_are_ignored_and_removed_on_save(self):
         self.path.parent.mkdir()
         for value in (0, 20, 100, "invalid"):

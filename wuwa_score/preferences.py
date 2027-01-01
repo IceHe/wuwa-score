@@ -40,6 +40,10 @@ def load_template_preferences(path, switches=None):
         for key in switches:
             if isinstance(preferences.get(key), bool):
                 switches[key] = preferences[key]
+    position = preferences.get("window_position")
+    if switches is not None and isinstance(position, list) and len(position) == 2 and all(
+            type(coord) is int and -2**31 <= coord < 2**31 for coord in position):
+        switches["window_position"] = tuple(position)
     template = preferences.get("template")
     try:
         target = parse_target(preferences.get("target", 40))
@@ -54,10 +58,10 @@ def load_template_preferences(path, switches=None):
 
 
 def save_template_preferences(path, template, auto_match, target, limits, *,
-                              topmost=False, overlay_enabled=True, prefer_gpu=True):
+                              topmost=False, overlay_enabled=True, prefer_gpu=True, window_position=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     content = json.dumps(dict(template=template, auto_match=auto_match, target=target,
-                              grade_limits=limits, topmost=topmost,
+                              grade_limits=limits, topmost=topmost, window_position=window_position,
                               overlay_enabled=overlay_enabled, prefer_gpu=prefer_gpu), ensure_ascii=False)
     with TemporaryDirectory(dir=path.parent) as directory:
         temporary = Path(directory) / path.name
