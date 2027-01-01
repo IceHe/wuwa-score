@@ -116,5 +116,6 @@
 
 - 感谢 ok-oldking 和 OKWW 的贡献者。实时识别和声骸评分参考了 OKWW 的实现。 [OKWW](https://github.com/ok-oldking/ok-wuthering-waves)
 - 感谢 Loping151、tyql688 和 XW-UID 的贡献者。角色评分模板来自 XW-UID 的资源仓库。 [XutheringWavesUID](https://github.com/Loping151/XutheringWavesUID) · [评分资源](https://cnb.cool/loping151/XutheringWavesUID-Resources)
+- 感谢 [2-07665](https://github.com/2-07665) 开源 [echo-policy](https://github.com/2-07665/echo-policy) 和 [ww-echo-policy-calculator](https://github.com/2-07665/ww-echo-policy-calculator)，分享如何计算《鸣潮》中声骸强化与重抽的最优策略。
 
 本项目程序代码采用 AGPL-3.0。各上游项目的许可及角色权重来源见第三方许可说明。 [许可证](LICENSE.txt) · [第三方许可](NOTICE.md) · [技术说明](docs/technical.md)
