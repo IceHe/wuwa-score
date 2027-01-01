@@ -154,8 +154,13 @@ def _tuning_signature(image):
     gray = cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY)
     # The gold destination level and XP bar appear before committing materials.
     gold = cv2.inRange(pixels[44:81, 48:], (170, 145, 0), (255, 255, 165))
+    # At +25 a solid pale-gold MAX badge sits beside the level. Its edges
+    # and the full XP bar otherwise look like a material preview.
+    badge = pixels[49:65, 51:87]  # x=217..252, y=169..184 at 900p
+    badge_fill = cv2.inRange(badge, (205, 195, 105), (255, 255, 195))
+    max_level = cv2.countNonZero(badge_fill) > badge_fill.size // 2
     return TuningSignature(gray[:36, :], gray[45:63, :45], gray[92:, 45:],
-                           cv2.countNonZero(gold) >= 25)
+                           not max_level and cv2.countNonZero(gold) >= 25)
 
 
 def material_preview(before, after):

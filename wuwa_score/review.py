@@ -170,11 +170,16 @@ class Review:
                 source = pixel_key(cells)
                 votes = self.ballots[side, index]
                 work.append((votes, source, panel.cost, index, len(batch), len(cells)))
-                if self.tight and index >= 2 and len(cells) == 2:
-                    # Reduce vertical whitespace around short labels such as "+ 攻击".
+                if self.tight and len(cells) == 2:
                     label, number = cells
-                    margin = round(label.height * .15)
-                    cells = (label.crop((0, margin, label.width, label.height - margin)), number)
+                    row = (panel.main_rows + panel.sub_rows)[index]
+                    # In enhancement panels the icon can join a short label's OCR box.
+                    # Keep two characters plus padding, scaled with the row height.
+                    left = 0
+                    if anchor.left < .5 and row.stat_name.rstrip("%") in ("攻击", "防御", "生命"):
+                        left = max(0, label.width - round(2.2 * label.height))
+                    margin = round(label.height * .15) if index >= 2 else 0
+                    cells = (label.crop((left, margin, label.width, label.height - margin)), number)
                 batch.extend(cell_image(cell, method == "contrast") for cell in cells)
         if batch:
             results = model.text_recognizer(batch)

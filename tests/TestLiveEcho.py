@@ -260,6 +260,16 @@ class TestLiveEcho(unittest.TestCase):
         draw.rectangle((380, 215, 548, 276), fill="#ffe59c")
         return echo, base, tooltip, hover, preview
 
+    def test_max_level_badge_allows_stable_panel_review(self):
+        echo, base, *_ = self.tuning_frames()
+        draw = ImageDraw.Draw(base)
+        draw.rectangle((217, 169, 252, 184), fill="#f7eba6")
+        draw.text((221, 170), "MAX", fill="#202838")
+        draw.rectangle((175, 194, 548, 199), fill="#f6df83")
+        for size in ((1280, 720), (1600, 900), (1920, 1080)):
+            signature = echo_panel_signature(base.resize(size), echo)
+            self.assertFalse(material_preview(signature, signature))
+
     def test_material_preview_does_not_starve_a_pending_review(self):
         from wuwa_score.review import CHECKING, UNCERTAIN, cell_image, review_cells
 
