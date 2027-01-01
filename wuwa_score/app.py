@@ -381,6 +381,7 @@ class ScoreWindow:
         x, y = startup_position(self.window_position, width + 2 * border, height + title + border, areas)
         # Tk interprets a bare minus as a distance from the right or bottom edge.
         root.geometry(f"{width}x{height}+{x}+{y}")
+        self.bind_entry_focus(root)
         root.bind("<Configure>", self.track_position, add="+")
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.overlay = ScoreOverlay(root)
@@ -585,14 +586,16 @@ class ScoreWindow:
         self.template_message.grid_remove()
         credits = tk.Frame(self.about, background=BG)
         credits.pack(fill="x", padx=8, pady=(8, 0))
-        for label, text, url in (
-            ("作者", "IceHe何瀚清", AUTHOR_URL),
-            ("工具主页", "鸣潮数据实验室", PROJECT_URL),
+        for side, label, text, url in (
+            ("left", "作者", "IceHe何瀚清", AUTHOR_URL),
+            ("right", "工具主页", "鸣潮数据实验室", PROJECT_URL),
         ):
-            tk.Label(credits, text=label, bg=BG, fg=MUTED, font=(FONT, 9)).pack(
+            group = tk.Frame(credits, bg=BG)
+            group.pack(side=side)
+            tk.Label(group, text=label, bg=BG, fg=MUTED, font=(FONT, 9)).pack(
                 side="left", padx=(0, 4), pady=3)
-            ttk.Button(credits, text=text, style="Score.Link.TButton", cursor="hand2",
-                       command=lambda link=url: webbrowser.open_new_tab(link)).pack(side="left", padx=(0, 16))
+            ttk.Button(group, text=text, style="Score.Link.TButton", cursor="hand2",
+                       command=lambda link=url: webbrowser.open_new_tab(link)).pack(side="left")
 
     @staticmethod
     def score_card(parent, column, label, color, detail_label, detail_value):
@@ -612,8 +615,23 @@ class ScoreWindow:
         detail.grid(row=1, column=1, columnspan=2, sticky="w", padx=(4, 0), pady=(3, 0))
         return value, number, grade, title, detail_title
 
+    @staticmethod
+    def bind_entry_focus(window):
+        def clear_selection(event):
+            if event.widget.winfo_class() == "TEntry":
+                event.widget.selection_clear()
+
+        def release_entry(event):
+            focused = window.focus_get()
+            if focused and focused.winfo_class() == "TEntry" and event.widget is not focused:
+                window.focus_set()
+
+        window.bind("<FocusOut>", clear_selection, add="+")
+        window.bind("<Button-1>", release_entry, add="+")
+
     def edit_grades(self):
         dialog = tk.Toplevel(self.root, bg=BG, padx=16, pady=12)
+        self.bind_entry_focus(dialog)
         dialog.title("等级设置")
         dialog.transient(self.root)
         dialog.attributes("-topmost", self.topmost.get())
