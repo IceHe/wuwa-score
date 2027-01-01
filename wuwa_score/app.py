@@ -267,13 +267,13 @@ class ScoreWindow:
         self.roll_name = tk.Label(self.roll_title, bg=prediction_bg, fg=prediction_fg,
                                   font=(FONT, 9, "bold"), padx=0, bd=0)
         self.roll_name.pack(side="left")
+        value_blank = tk.Frame(self.rows, bg=prediction_bg)
+        value_blank.grid(row=8, column=1, sticky="nsew", pady=(1, 0))
         self.roll_median = tk.Label(self.rows, bg=prediction_bg, fg=MUTED, font=(FONT, 9), padx=4, bd=0)
-        self.roll_median.grid(row=8, column=1, sticky="nsew", pady=(1, 0))
-        tier_blank = tk.Frame(self.rows, bg=prediction_bg)
-        tier_blank.grid(row=8, column=2, sticky="nsew", pady=(1, 0))
+        self.roll_median.grid(row=8, column=2, sticky="nsew", pady=(1, 0))
         self.roll_gain = tk.Label(self.rows, bg=prediction_bg, fg=prediction_fg, font=(FONT, 9, "bold"), padx=4, bd=0)
         self.roll_gain.grid(row=8, column=3, sticky="nsew", pady=(1, 0))
-        self.roll_widgets = (divider, self.roll_title, self.roll_median, tier_blank, self.roll_gain)
+        self.roll_widgets = (divider, self.roll_title, value_blank, self.roll_median, self.roll_gain)
         self.show_next_roll()
         self.rows.grid(row=3, column=0, sticky="new")
 

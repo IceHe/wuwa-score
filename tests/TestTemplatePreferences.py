@@ -830,15 +830,15 @@ class TestTemplatePreferences(unittest.TestCase):
             window.root.deiconify()
             window.root.update()
             title, median, gain = window.roll_title, window.roll_median, window.roll_gain
-            name_cell, value_cell, _, score_cell = window.cells[-1]
+            name_cell, _, tier_cell, score_cell = window.cells[-1]
             self.assertEqual(window.roll_caption.cget("text"), "下条最佳")
             self.assertTrue(window.roll_name.cget("text"))
             self.assertNotEqual(title.cget("bg"), name_cell.cget("bg"))
             self.assertEqual(window.roll_name.cget("bg"), gain.cget("bg"))
             self.assertEqual(median.cget("text"), "中位值")
             self.assertRegex(gain.cget("text"), r"^\+\d+\.\d{2}$")
-            self.assertEqual(median.winfo_width(), value_cell.winfo_width())
-            for prediction, stat in zip((title, median, gain), (name_cell, value_cell, score_cell)):
+            self.assertEqual(median.winfo_width(), tier_cell.winfo_width())
+            for prediction, stat in zip((title, median, gain), (name_cell, tier_cell, score_cell)):
                 self.assertEqual(prediction.winfo_x(), stat.winfo_x())
                 self.assertLessEqual(prediction.winfo_reqwidth(), prediction.winfo_width())
             self.assertGreaterEqual(window.details.winfo_y(), window.rows.winfo_y() + window.rows.winfo_height())
