@@ -722,8 +722,8 @@ class TestTemplatePreferences(unittest.TestCase):
                         potential_score=45.47, potential_score_probability=.000001, target_probability=.0102)
         with score_window() as window:
             overlay = window.overlay
-            for suffix in (" (指定)", " (自动)"):
-                overlay._paint(1600, 900, echo, score, "安娜" + suffix,
+            for prefix in ("🔒 ", ""):
+                overlay._paint(1600, 900, echo, score, prefix + "安娜",
                                roll_hint="下条最佳 暴击 · 中位值 +9.68 分")
                 canvas = overlay.canvas
                 lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")
