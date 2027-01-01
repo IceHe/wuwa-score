@@ -296,6 +296,29 @@ class TestLiveEcho(unittest.TestCase):
                 expected = cell_image(review_cells(initial, echo.anchors[1])[1])
                 self.assertTrue((recognize.call_args_list[0].args[0][1] == expected).all())
 
+    def test_preview_rechecks_pending_score_without_accepting_upgraded_values(self):
+        from wuwa_score.review import UNCERTAIN
+
+        echo, base, _, _, preview = self.tuning_frames()
+        pending = replace(echo, confidences=(.99, .75))
+        upgraded = replace(echo, main_rows=(echo.main_rows[0], StatRow("攻击", 100, "100")))
+        for fresh, expected in ((echo, ""), (upgraded, UNCERTAIN), (pending, UNCERTAIN)):
+            with self.subTest(fresh=fresh):
+                frames = [base, base] + [preview] * 18
+                reader = Mock(equipped_names=(), panel_seen=True, roster_seen=False)
+                reader.read.side_effect = [pending, fresh]
+                reader.model.text_recognizer.return_value = []
+                updates = queue.SimpleQueue()
+                with patch("wuwa_score.ocr.EchoReader", return_value=reader), patch(
+                        "wuwa_score.scanner.time.monotonic", side_effect=lambda: 30 - len(frames)):
+                    scan_live(updates, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(0), GAME))
+                events = [updates.get() for _ in range(updates.qsize())]
+                panels = [event.echo for event in events if event.echo]
+                self.assertIn(UNCERTAIN, [panel.review for panel in panels])
+                self.assertEqual(panels[-1].review, expected)
+                self.assertEqual(panels[-1].main_rows, echo.main_rows)
+                self.assertEqual(reader.read.call_count, 2)
+
     def test_material_hover_fill_and_removal_reuse_confirmed_tuning_score(self):
         echo, base, tooltip, hover, preview = self.tuning_frames()
         for size in ((1280, 720), (1600, 900), (1920, 1080)):

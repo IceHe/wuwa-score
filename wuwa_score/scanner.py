@@ -189,6 +189,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
     convene = ConveneReader(PULL_BALANCES)
 
     retry_review_at = None
+    preview_rechecked = False
     retried_review = False
     review = None
     started = None
@@ -352,10 +353,14 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
                         continue
                     observed = echo_panel_signature(image, scored.echo)
                     preview = prefer_tuning and material_preview(scored_signature, observed)
+                    # Preview moves the current values to a different column. Re-read
+                    # the panel once instead of sampling projected values at old anchors.
+                    check_preview = (preview and not preview_rechecked and review is None
+                                     and retry_review_at is not None and time.monotonic() >= retry_review_at)
                     if preview:
                         pending = None
                         missed = 0
-                        if review is None:
+                        if review is None and not check_preview:
                             publish(scored)
                             stop.wait(WATCH_INTERVAL)
                             continue
@@ -383,16 +388,21 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
                             retry_review_at = None
                             retried_review = True
                             review = Review(provisional(scored.echo), image, tight=True)
-                        if review is not None:
+                        if review is not None or check_preview:
                             tick = timings.start()
-                            candidate = review.step(None if preview else image, reader.model)
-                            if retried_review and not preview and review_status(candidate) == UNCERTAIN:
+                            if check_preview:
+                                preview_rechecked = True
+                                candidate = scored.echo
+                            else:
+                                candidate = review.step(None if preview else image, reader.model)
+                            if check_preview or (retried_review and not preview and review_status(candidate) == UNCERTAIN):
                                 # A stale row crop can fail repeatedly. Require a full, independently
                                 # confident read of the same stats before removing the warning.
                                 saved_names = reader.equipped_names
                                 fresh = provisional(reader.read(image, prefer_tuning=prefer_tuning, reference=None))
                                 if fresh and not review_status(fresh) and _echo_values(fresh) == _echo_values(candidate):
-                                    candidate = fresh
+                                    candidate = replace(fresh, anchors=candidate.anchors) if check_preview else fresh
+                                    retry_review_at = None
                                 else:
                                     reader.equipped_names = saved_names
                             timings.end("review", tick)
@@ -412,7 +422,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
                                 continue
                             state = review_status(candidate)
                             scored = replace(scored, echo=candidate, status=_status(candidate))
-                            if state == UNCERTAIN and not retried_review:
+                            if state == UNCERTAIN and not retried_review and not check_preview:
                                 retry_review_at = time.monotonic() + .6
                             if state != CHECKING:
                                 review = None
@@ -566,6 +576,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
                 stop.wait(.04)
                 continue
         retry_review_at = None
+        preview_rechecked = False
         retried_review = False
         if review_status(echo) == CHECKING:
             review = Review(echo, image)
