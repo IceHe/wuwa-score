@@ -213,7 +213,7 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertIn("达标率", window.forecast.get())
             self.assertNotIn("期望", window.forecast.get())
             self.assertEqual(window.advice.get(), f"{window.score.current_score:.2f} 分 · 建议继续")
-            self.assertTrue(window.forecast.get().endswith("达标率 2.38%"))
+            self.assertEqual(window.forecast.get(), "≥ 35 分 · 达标率 2.38%")
             self.assertRegex(window.potential_probability.get(), r"^1/\d+[千万亿]?$")
             self.assertGreater(window.score.threshold_percent, 0)
             self.assertNotIn("overlay_mode", json.loads(self.path.read_text(encoding="utf-8")))

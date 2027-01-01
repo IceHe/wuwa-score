@@ -256,21 +256,22 @@ class ScoreWindow:
                 cells.append(cell)
             self.cells.append(cells)
         # The seventh slot is free whenever another roll is possible.
-        prediction_bg = "#172B36"
-        divider = tk.Frame(self.rows, bg="#375664", height=1)
+        prediction_bg = "#24283C"
+        prediction_fg = "#C6CCFF"
+        divider = tk.Frame(self.rows, bg="#424B68", height=1)
         divider.grid(row=8, column=0, columnspan=4, sticky="new")
         self.roll_title = tk.Frame(self.rows, bg=prediction_bg)
         self.roll_title.grid(row=8, column=0, sticky="nsew", pady=(1, 0))
         self.roll_caption = tk.Label(self.roll_title, bg=prediction_bg, fg=MUTED, font=(FONT, 8), padx=0, bd=0)
         self.roll_caption.pack(side="left", padx=(6, 5))
-        self.roll_name = tk.Label(self.roll_title, bg=prediction_bg, fg=ACCENT,
+        self.roll_name = tk.Label(self.roll_title, bg=prediction_bg, fg=prediction_fg,
                                   font=(FONT, 9, "bold"), padx=0, bd=0)
         self.roll_name.pack(side="left")
         self.roll_median = tk.Label(self.rows, bg=prediction_bg, fg=MUTED, font=(FONT, 9), padx=4, bd=0)
         self.roll_median.grid(row=8, column=1, sticky="nsew", pady=(1, 0))
         tier_blank = tk.Frame(self.rows, bg=prediction_bg)
         tier_blank.grid(row=8, column=2, sticky="nsew", pady=(1, 0))
-        self.roll_gain = tk.Label(self.rows, bg=prediction_bg, fg=ACCENT, font=(FONT, 9, "bold"), padx=4, bd=0)
+        self.roll_gain = tk.Label(self.rows, bg=prediction_bg, fg=prediction_fg, font=(FONT, 9, "bold"), padx=4, bd=0)
         self.roll_gain.grid(row=8, column=3, sticky="nsew", pady=(1, 0))
         self.roll_widgets = (divider, self.roll_title, self.roll_median, tier_blank, self.roll_gain)
         self.show_next_roll()
@@ -1085,7 +1086,7 @@ class ScoreWindow:
                 self.advice.set(score.advice)
             else:
                 probability = format_rare_probability(score.target_probability)
-                self.forecast.set(f"≥ {score.target:g} 分  ·  达标率 {probability}")
+                self.forecast.set(f"≥ {score.target:g} 分 · 达标率 {probability}")
                 self.advice.set(f"{score.current_score:.2f} 分 · {score.advice}")
             self.potential.set(f"{score.potential_score:.2f}")
             self.double_crit.set(f"{score.double_crit_probability:.2%}")
