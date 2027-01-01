@@ -263,7 +263,7 @@ class ScoreWindow:
         )
         self.detail_titles = (double_crit_title, probability_title)
 
-        goals = tk.Frame(scores, bg=PANEL, padx=8, pady=3)
+        goals = tk.Frame(scores, bg=PANEL, padx=10, pady=10)
         goals.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         goals.columnconfigure(0, weight=1)
         self.forecast = tk.StringVar(value=f"目标 {self.target:g} 分")
