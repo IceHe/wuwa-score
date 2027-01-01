@@ -8,6 +8,7 @@ from wuwa_score.ocr import EchoReader, comparison_icons_visible, echo_panel_chan
 from wuwa_score.overlay import ScoreOverlay
 from wuwa_score.recognition import TextBox, find_echo
 from wuwa_score.scanner import _echo_values
+from wuwa_score.scoring import calculate_echo_score, default_template
 
 
 def panel(rows):
@@ -24,10 +25,13 @@ class TestComparison(unittest.TestCase):
         face.return_value.metrics.return_value = 20
         face.return_value.measure.return_value = 60
         face.return_value.cget.return_value = -17
+        face.return_value.copy.return_value = face.return_value
         overlay = ScoreOverlay.__new__(ScoreOverlay)
         overlay.canvas = Mock()
-        overlay._paint(1600, 900, Mock(sub_rows=(), anchors=()), Mock(current_score=33.22, main_warning=""),
-                       "模板", mode="极简", pinned_score=Mock(current_score=35))
+        echo = find_echo(panel([]), tuning=False)
+        score = calculate_echo_score(default_template(), echo.cost, echo.main_rows, echo.sub_rows)
+        overlay._paint(1600, 900, echo, replace(score, current_score=33.22),
+                       "模板", pinned_score=Mock(current_score=35))
         labels = [call.kwargs["text"] for call in overlay.canvas.create_text.call_args_list]
         self.assertIn("较固定 -1.78 分", labels)
 
@@ -127,23 +131,23 @@ class TestComparison(unittest.TestCase):
             result.main_warning = ""
             result.row_styles = ("main", "main", "core", "muted")
 
-        def render(mode, candidate=scores):
+        def render(candidate=scores):
             overlay.canvas.reset_mock()
-            overlay._paint(1600, 900, echo, candidate, "🔒 安娜-通用", mode=mode, left_score=other)
+            overlay._paint(1600, 900, echo, candidate, "🔒 安娜-通用", left_score=other)
             return {call.kwargs["text"]: call.args for call in overlay.canvas.create_text.call_args_list}
 
-        waiting = render("详细", None)
+        waiting = render(None)
         self.assertIn("🔒 安娜-通用", waiting)
         self.assertIn("9.64", waiting)
         self.assertNotIn("8.10", waiting)
-        labels = render("详细")
+        labels = render()
         self.assertIn("🔒 安娜-通用", labels)
         for value, label, color in ((30.97, "-3.61", "#FF7272"), (35.58, "+1.00", "#65ED96"),
                                     (34.58, "0.00", "#FFFFFF")):
             scores.current_score = value
-            render("极简")
-            colors = {call.kwargs["text"]: call.kwargs["fill"] for call in overlay.canvas.create_text.call_args_list}
-            self.assertEqual(colors[label], color)
+            render()
+            colors = [(call.kwargs["text"], call.kwargs["fill"]) for call in overlay.canvas.create_text.call_args_list]
+            self.assertIn((label, color), colors)
         self.assertEqual(108, labels["34.58 分 · B"][1])
         self.assertLess(labels["34.58 分 · B"][0], labels["30.97 分 · B"][0])
         self.assertLess(labels["9.64"][0], 936)
@@ -151,8 +155,6 @@ class TestComparison(unittest.TestCase):
         self.assertEqual(round(left.anchors[2].center_y * 900), labels["9.64"][1])
         self.assertEqual(round(right.anchors[3].center_y * 900), labels["8.10"][1])
         self.assertIn("3", labels)
-        self.assertNotIn("3", render("标准"))
-        self.assertNotIn("8.10", render("极简"))
         echo = replace(echo, comparison_left=replace(left, review="复核中"))
-        self.assertIn("暂估 0.00", render("极简"))
-        self.assertIn("复核中", render("详细"))
+        self.assertIn("暂估 0.00", render())
+        self.assertIn("复核中", render())

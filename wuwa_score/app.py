@@ -20,7 +20,7 @@ from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
 from .git_support import find_git
 from .overlay import TIER_COLORS, STAT_COLORS, score_ink, CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
-from .preferences import (DEFAULT_LIMITS, MODES, load_template_preferences, parse_goals,
+from .preferences import (DEFAULT_LIMITS, load_template_preferences, parse_goals,
                           parse_limits, save_template_preferences)
 from .recognition import Echo
 from .scanner import GpuStatus, scan_live
@@ -69,8 +69,7 @@ class ScoreWindow:
         choices = template_names()
         switches = dict(topmost=False, overlay_enabled=True, prefer_gpu=False)
         (self.saved_template, automatic, self.target, self.threshold,
-         mode, self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
-        self.overlay_mode = tk.StringVar(value=mode)
+         self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         manual_template = template or self.saved_template
         self.manual_template = manual_template if manual_template in choices else None
         self.last_matched_template = None
@@ -154,17 +153,11 @@ class ScoreWindow:
             command=self.toggle_topmost,
         ).grid(row=1, column=2, padx=(8, 0), pady=(8, 0))
 
-        display = tk.Frame(controls, bg=BG)
-        display.grid(row=1, column=0, columnspan=2, sticky="e", pady=(8, 0))
         self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
         ttk.Checkbutton(
-            display, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
+            controls, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
             command=self.toggle_overlay,
-        ).pack(side="left")
-        modes = ttk.Combobox(display, style="Score.TCombobox", values=MODES, state="readonly", width=5,
-                             textvariable=self.overlay_mode)
-        modes.pack(side="left", padx=(6, 0))
-        modes.bind("<<ComboboxSelected>>", lambda _: self.apply_template_preferences())
+        ).grid(row=1, column=0, columnspan=2, sticky="e", pady=(8, 0))
 
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 4))
@@ -535,7 +528,7 @@ class ScoreWindow:
     def save_preferences(self):
         try:
             save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, not self.fixed_template.get(),
-                                      self.target, self.threshold, self.overlay_mode.get(), self.limits,
+                                      self.target, self.threshold, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
                                       prefer_gpu=self.gpu_selected.get())
         except OSError:
@@ -792,13 +785,13 @@ class ScoreWindow:
             left = self.pending_left
             # A missing candidate has no right-side geometry. Only the left badge is painted.
             self.overlay.show(self.game, left, None, self.overlay_template,
-                              mode=self.overlay_mode.get(), limits=self.limits,
+                              limits=self.limits,
                               left_score=preview_score(self.active_template, left))
         elif self.analyzing:
             self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
             self.overlay.show(self.game, self.echo, self.score, self.overlay_template,
-                              mode=self.overlay_mode.get(), limits=self.limits, left_score=self.left_score,
+                              limits=self.limits, left_score=self.left_score,
                               pinned_score=self.pinned_score, roll_hint=self.roll_hint.get())
         else:
             self.overlay.hide()
