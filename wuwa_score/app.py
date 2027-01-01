@@ -114,7 +114,7 @@ class ScoreWindow:
         self.game = None
         self.score = None
         choices = template_names()
-        switches = dict(topmost=True, overlay_enabled=True, overlay_advice_reason=False, prefer_gpu=True)
+        switches = dict(topmost=True, overlay_enabled=True, prefer_gpu=True)
         (self.saved_template, self.saved_auto_match, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         self.depth = switches.get("depth", tuning.DEFAULT_DEPTH)
@@ -248,7 +248,6 @@ class ScoreWindow:
         self.topmost = tk.BooleanVar(value=switches["topmost"])
         root.attributes("-topmost", self.topmost.get())
         self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
-        self.overlay_advice_reason = tk.BooleanVar(value=switches["overlay_advice_reason"])
 
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 4))
@@ -534,12 +533,6 @@ class ScoreWindow:
             command=self.toggle_topmost,
         )
         pair(self.overlay_button, self.topmost_button, 1)
-        self.overlay_reason_button = ttk.Checkbutton(
-            display, style="Panel.Score.TCheckbutton", text="浮层显示建议理由",
-            variable=self.overlay_advice_reason, command=self.toggle_overlay,
-        )
-        self.overlay_reason_button.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
-
         recognition = self.section(self.settings, "文字识别", self.gpu_status)
         self.gpu_button = ttk.Checkbutton(
             recognition, style="Panel.Score.TCheckbutton", text="优先使用 GPU",
@@ -723,7 +716,6 @@ class ScoreWindow:
             save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.saved_auto_match,
                                       self.target, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
-                                      overlay_advice_reason=self.overlay_advice_reason.get(),
                                       strategy=self.strategy, custom_weights=self.custom_weights, depth=self.depth,
                                       prefer_gpu=self.gpu_preference, window_position=self.window_position)
         except OSError:
@@ -1007,8 +999,7 @@ class ScoreWindow:
         elif self.score is not None:
             self.overlay.show(self.game, self.echo, self.score, self.overlay_template,
                               limits=self.limits, left_score=self.left_score,
-                              pinned_score=self.pinned_score, roll_hint=self.roll_hint,
-                              show_advice_reason=self.overlay_advice_reason.get())
+                              pinned_score=self.pinned_score, roll_hint=self.roll_hint)
         else:
             self.overlay.hide()
 

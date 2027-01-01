@@ -258,7 +258,7 @@ class AnalysisWindow:
         elif threshold < 0:
             detail = "胚子权重为 0 时也值得继续。"
         else:
-            detail = f"当前胚子权重 {app.resource_weights[0]:g}，高于约 {threshold:.4g} 时建议继续，低于时建议停止。"
+            detail = f"当前胚子权重 {app.resource_weights[0]:g}，高于约 {threshold:.4g} 时建议继续，低于时建议换胚子。"
         self.note.set(f"{detail}\n达标率指下一条出现该类型后，开满达到 {app.target:g} 分的概率，已按档位加权。")
         for r in rolls:
             self.table.insert("", "end", values=(r.name, f"{r.minimum:.2f} – {r.maximum:.2f}",

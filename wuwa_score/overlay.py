@@ -260,10 +260,10 @@ class ScoreOverlay:
             self._advance_fade()
 
     def show(self, game, echo=None, score=None, template=None, *, status=None, pulls=None,
-             limits=DEFAULT_LIMITS, left_score=None, pinned_score=None, roll_hint="", show_advice_reason=False):
+             limits=DEFAULT_LIMITS, left_score=None, pinned_score=None, roll_hint=""):
         gain = self._upgrade_feedback(game, echo, score, template)
         state = (game, echo, score, template, status, pulls, limits, left_score, pinned_score,
-                 gain or roll_hint, show_advice_reason)
+                 gain or roll_hint)
         if self.drawn == state:
             self._advance_fade()
             return
@@ -282,8 +282,7 @@ class ScoreOverlay:
                              table_width, pulls, compact=True)
         else:
             self._paint(width, height, echo, score, template, status=status, limits=limits,
-                        left_score=left_score, pinned_score=pinned_score, roll_hint=roll_hint, gain=gain,
-                        show_advice_reason=show_advice_reason)
+                        left_score=left_score, pinned_score=pinned_score, roll_hint=roll_hint, gain=gain)
         if self.drawn is None:
             self.window.deiconify()
         # SetWindowPos accepts absolute positions on displays with negative
@@ -308,7 +307,7 @@ class ScoreOverlay:
             self.drawn = None
 
     def _paint(self, width, height, echo, score, template, *, status=None, limits=DEFAULT_LIMITS,
-               left_score=None, pinned_score=None, roll_hint="", gain="", show_advice_reason=False):
+               left_score=None, pinned_score=None, roll_hint="", gain=""):
         self.canvas.delete("all")
         size = max(12, min(24, round(height * 0.019)))
         self.text_font = font.Font(root=self.canvas, family=FONT, size=-size, weight="bold")
@@ -350,12 +349,7 @@ class ScoreOverlay:
                 summary.append((f"{current} · {crit}", grade_color, True))
                 summary.append((final_summary(score), advice_color(score), True))
             else:
-                advice, _, reason = score.advice.partition(" · ")
-                if reason == "建议保留":
-                    advice, reason = reason, advice
-                summary.append((f"{score.current_score:.2f} 分 · {advice}", advice_color(score), True))
-                if show_advice_reason and reason:
-                    summary.append((reason, WHITE, False))
+                summary.append((f"{score.current_score:.2f} 分 · {score.advice}", advice_color(score), True))
             if not done:
                 double_crit = format_double_crit_probability(echo.sub_rows)
                 summary.append((f"双暴概率 {double_crit}", HIGH_TIER_COLOR, False))

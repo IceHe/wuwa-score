@@ -29,7 +29,7 @@ class TestPotentialScoreProbability(unittest.TestCase):
         promising = evaluate(defense, crit)
         weak = evaluate(defense, hp)
         self.assertIn("建议继续", promising.advice)
-        self.assertIn("建议停止", weak.advice)
+        self.assertIn("建议换胚子", weak.advice)
         self.assertIn("建议继续", evaluate(target=45).advice)
 
     def test_double_hp_depends_on_resources_without_changing_natural_odds(self):
@@ -72,7 +72,7 @@ class TestPotentialScoreProbability(unittest.TestCase):
         rows = (StatRow("防御%", 10, ""), StatRow("生命%", 7.9, ""), StatRow("防御", 60, ""))
         result = calculate_echo_score("通用", 4, main, rows, target=30)
         self.assertAlmostEqual(result.target_probability * 100, 1.0009493)
-        self.assertIn("建议停止", result.advice)
+        self.assertIn("建议换胚子", result.advice)
 
     def test_simulation_refunds_only_failed_pieces(self):
         from scripts.benchmark_tuning import resources
@@ -95,8 +95,8 @@ class TestPotentialScoreProbability(unittest.TestCase):
         self.assertEqual(result.potential_score, 31.5)
 
     def test_target_boundaries(self):
-        self.assertIn("已达标", self.score({}, target=0).advice)
-        self.assertIn("理论上限不足", self.score({}, target=.01).advice)
+        self.assertIn("建议保留", self.score({}, target=0).advice)
+        self.assertIn("建议换胚子", self.score({}, target=.01).advice)
         done = self.score({}, "攻击%", "生命%", "防御%", "暴击", "共鸣效率")
         self.assertEqual(done.target_probability, 0)
         self.assertIn("已调谐完", done.advice)

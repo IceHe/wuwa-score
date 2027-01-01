@@ -393,7 +393,8 @@ def _double_crit_fraction(existing_substats, remaining_slots):
 
 def format_double_crit_probability(sub_rows):
     chance = _double_crit_fraction({row.stat_name for row in sub_rows}, max(0, 5 - len(sub_rows)))
-    return str(chance) if chance.denominator > 1 else f"{float(chance):.2%}"
+    percent = f"{float(chance):.2%}"
+    return f"{percent} ({chance})" if chance.denominator > 1 else percent
 
 
 def _potential_score_probability(candidates, remaining_slots, score_substat):
@@ -511,9 +512,9 @@ def _forecast(candidates, slots, score_substat, current, target, main_score, wei
     chance, mean_gain = _target_odds((name for _, name in candidates), slots, score_substat, needed)
     expected = round(current + mean_gain, 2)
     if needed <= 0:
-        return chance, expected, _Advice("已达标 · 建议保留")
+        return chance, expected, _Advice("建议保留")
     if not chance:
-        return chance, expected, _Advice("建议停止 · 理论上限不足", False)
+        return chance, expected, _Advice("建议换胚子", False)
     if slots == 5:
         return chance, expected, _Advice("建议继续", True)
 
@@ -540,20 +541,13 @@ def _forecast(candidates, slots, score_substat, current, target, main_score, wei
     cutoff = policy[remaining]
     keep = needed <= cutoff.keep
     close = cutoff.definite_keep < needed <= cutoff.possible_keep
-    action = "建议继续" if keep else "建议停止"
-    reason = "比换胚子更省" if keep else "换胚子更划算"
+    action = "建议继续" if keep else "建议换胚子"
     if close:
         action = "可尝试" if keep else "建议止损"
-        reason = "两者成本接近"
     threshold = None
     if depth == "深入":
         threshold = solver(tuning.blank_threshold, pool, gap, weights, remaining, needed, chance)
-        if threshold is not None:
-            if threshold < 0:
-                reason = "胚子充足也值得"
-            else:
-                reason = f"胚子临界权重 {threshold:.4g}"
-    return chance, expected, _Advice(f"{action} · {reason}", keep, close, threshold)
+    return chance, expected, _Advice(action, keep, close, threshold)
 
 
 def _score_rows(template, cost, main_rows, sub_rows):

@@ -190,7 +190,7 @@ class TestTemplatePreferences(unittest.TestCase):
                 self.assertLessEqual(window.forecast_label.winfo_x() + window.forecast_label.winfo_width(),
                                      window.goal_button.winfo_x())
                 if count == 4:
-                    self.assertIn("理论上限不足", window.advice.get())
+                    self.assertIn("建议换胚子", window.advice.get())
                     self.assertIn("达标率 0.00%", window.forecast.get())
                 for label in window.detail_titles:
                     card = label.master
@@ -273,8 +273,8 @@ class TestTemplatePreferences(unittest.TestCase):
             canvas = window.overlay.canvas
             lines = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
             self.assertIn(window.advice.get(), lines)
-            self.assertEqual(window.double_crit.get(), "5/39")
-            self.assertIn("双暴概率 5/39", lines)
+            self.assertEqual(window.double_crit.get(), "12.82% (5/39)")
+            self.assertIn("双暴概率 12.82% (5/39)", lines)
             self.assertFalse(any("期望" in line or "门槛" in line for line in lines))
             window.target_input.set("40")
             window.apply_goals()
@@ -304,7 +304,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.apply_goals()
             self.assertIsNone(window.policy_job)
             self.assertFalse(window.score.continue_tuning)
-            self.assertIn("换胚子更划算", window.advice.get())
+            self.assertTrue(window.advice.get().endswith("建议换胚子"))
             window.echo = replace(window.echo, sub_rows=rows[:1])
             window.render()
             self.assertTrue(window.score.continue_tuning)
@@ -693,7 +693,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertEqual(window.grade.cget("text"), "")
 
-    def test_overlay_advice_reason_can_be_shown_on_its_own_line(self):
+    def test_overlay_shows_only_action(self):
         from wuwa_score.capture import GameWindow
         game = GameWindow(1, (0, 0, 1600, 900))
         with score_window() as window, patch.object(app, "foreground_game", return_value=game):
@@ -701,10 +701,6 @@ class TestTemplatePreferences(unittest.TestCase):
             window.target = 50
             window.echo = Echo(3, (), (), anchors=(StatAnchor(.8, .35),))
             window.render()
-            checkbox = window.overlay_reason_button
-            self.assertEqual(checkbox.winfo_toplevel(), window.root)
-            self.assertFalse(checkbox.instate(("selected",)))
-
             overlay = window.overlay
             canvas = overlay.canvas
 
@@ -713,33 +709,21 @@ class TestTemplatePreferences(unittest.TestCase):
 
             with patch.object(overlay.window, "deiconify"), patch("wuwa_score.overlay._user32.SetWindowPos"):
                 window.refresh_overlay()
-                self.assertEqual(labels()[1], "0.00 分 · 建议停止")
+                self.assertEqual(labels()[1], "0.00 分 · 建议换胚子")
                 self.assertNotIn("理论上限不足", labels())
-                checkbox.invoke()
-                self.assertEqual(labels()[1:3], ["0.00 分 · 建议停止", "理论上限不足"])
-                self.assertIn("理论上限不足", window.advice.get())
-                checkbox.invoke()
-                self.assertNotIn("理论上限不足", labels())
-
                 window.target = 0
                 window.render()
                 window.refresh_overlay()
                 self.assertEqual(labels()[1], "0.00 分 · 建议保留")
                 self.assertNotIn("已达标", labels())
-                checkbox.invoke()
-                self.assertEqual(labels()[1:3], ["0.00 分 · 建议保留", "已达标"])
-
-        with score_window() as window:
-            self.assertTrue(window.overlay_reason_button.instate(("selected",)))
-
     def test_overlay_shows_scored_advice_without_target_odds(self):
         echo = Echo(3, (), (), anchors=(StatAnchor(.13, .25),))
         score = replace(calculate_echo_score(default_template(), 3, (), (), target=35),
                         potential_score=45.47, potential_score_probability=.000001, target_probability=.0102)
         with score_window() as window:
             overlay = window.overlay
-            for prefix in ("🔒 ", ""):
-                overlay._paint(1600, 900, echo, score, prefix + "安娜",
+            for suffix in (" (指定)", " (自动)"):
+                overlay._paint(1600, 900, echo, score, "安娜" + suffix,
                                roll_hint="下条最佳 暴击 · 中位值 +9.68 分")
                 canvas = overlay.canvas
                 lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")

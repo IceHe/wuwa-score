@@ -31,9 +31,9 @@ class TestDoubleCritProbability(unittest.TestCase):
     def test_display_uses_reduced_fraction_for_possible_rolls(self):
         other = ("攻击%", "共鸣效率", "防御")
         for names, label in (
-            ((), "5/39"),
-            (("暴击", "攻击%"), "3/11"),
-            (("暴击", *other), "1/9"),
+            ((), "12.82% (5/39)"),
+            (("暴击", "攻击%"), "27.27% (3/11)"),
+            (("暴击", *other), "11.11% (1/9)"),
             ((*other, "生命"), "0.00%"),
             (("暴击", "暴击伤害"), "100.00%"),
         ):
