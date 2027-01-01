@@ -34,7 +34,7 @@ from .template_selector import TemplateSelector
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_PREFERENCES = ROOT / "cache" / "score-preferences.json"
-PROJECT_URL = "https://github.com/IceHe/wuwa-score"
+PROJECT_URL = "https://wuwa.icehe.life/wuwa-score"
 AUTHOR_URL = "https://wuwa.icehe.life/wuwa-score"
 
 
@@ -441,7 +441,7 @@ class ScoreWindow:
                    command=lambda: webbrowser.open_new_tab(AUTHOR_URL)).pack(side="left")
         tk.Label(credits, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left", expand=True)
         ttk.Button(
-            credits, text="GitHub ↗", style="Score.Link.TButton", cursor="hand2",
+            credits, text="项目主页 ↗", style="Score.Link.TButton", cursor="hand2",
             command=lambda: webbrowser.open_new_tab(PROJECT_URL),
         ).pack(side="right")
 
