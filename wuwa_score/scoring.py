@@ -371,9 +371,20 @@ def format_target_probability(probability):
 
 
 def format_rare_probability(probability):
-    if 0 < probability < .01:
-        return f"1/{round(1 / probability)}"
-    return format_probability(probability)
+    if not 0 < probability < .01:
+        return format_probability(probability)
+
+    denominator = 1 / probability
+    if denominator <= 1_000:
+        return f"1/{math.floor(denominator + .5)}"
+
+    thousands = math.floor(denominator / 1_000 + .5)
+    if thousands < 10:
+        return f"1/{thousands}千"
+    ten_thousands = math.floor(denominator / 10_000 + .5)
+    if ten_thousands < 10_000:
+        return f"1/{ten_thousands}万"
+    return f"1/{math.floor(denominator / 100_000_000 + .5)}亿"
 
 
 def format_probability(probability):

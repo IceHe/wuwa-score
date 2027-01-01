@@ -113,9 +113,19 @@ class TestPotentialScoreProbability(unittest.TestCase):
 
     def test_rare_probability_displays_one_in_n(self):
         for probability, label in ((0, "0.00%"), (.01, "1.00%"), (.02, "2.00%"),
-                                   (.0099, "1/101"), (.008412648, "1/119"), (.000001, "1/1000000")):
+                                   (.0099, "1/101"), (.008412648, "1/119"), (.001, "1/1000")):
             with self.subTest(probability=probability):
                 self.assertEqual(format_rare_probability(probability), label)
+
+    def test_large_denominators_round_and_carry_to_the_next_unit(self):
+        for denominator, label in (
+            (1_001, "1/1千"), (1_499, "1/1千"), (1_500, "1/2千"),
+            (8_123, "1/8千"), (9_499, "1/9千"), (9_500, "1/1万"),
+            (55_000, "1/6万"), (1_000_000, "1/100万"),
+            (99_994_999, "1/9999万"), (99_995_000, "1/1亿"), (150_000_000, "1/2亿"),
+        ):
+            with self.subTest(denominator=denominator):
+                self.assertEqual(format_rare_probability(1 / denominator), label)
 
     def test_probability_display_at_threshold(self):
         self.assertEqual("0.00%", format_probability(0))

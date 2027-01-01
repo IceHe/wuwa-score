@@ -162,7 +162,7 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertNotIn("期望", window.forecast.get())
             self.assertEqual(window.advice.get(), f"{window.score.current_score:.2f} 分 · 建议继续")
             self.assertTrue(window.forecast.get().endswith("达标率 2.38%"))
-            self.assertRegex(window.potential_probability.get(), r"^1/\d+$")
+            self.assertRegex(window.potential_probability.get(), r"^1/\d+[千万亿]?$")
             self.assertGreater(window.score.threshold_percent, 0)
             self.assertNotIn("overlay_mode", json.loads(self.path.read_text(encoding="utf-8")))
             window.overlay._paint(1600, 900, window.echo, window.score, "模板")
@@ -488,7 +488,7 @@ class TestTemplatePreferences(unittest.TestCase):
                 canvas = overlay.canvas
                 lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")
                          for i in canvas.find_all() if canvas.type(i) == "text"}
-                self.assertNotEqual(lines["理论最高 45.47 分 · 概率 1/1000000"], str(overlay.text_font))
+                self.assertNotEqual(lines["理论最高 45.47 分 · 概率 1/100万"], str(overlay.text_font))
                 self.assertNotEqual(lines[prefix + "安娜-通用评分"], str(overlay.text_font))
                 self.assertEqual(list(lines)[1], f"{score.current_score:.2f} 分 · {score.advice}")
                 self.assertFalse(any("达标率" in line for line in lines))
@@ -526,7 +526,7 @@ class TestTemplatePreferences(unittest.TestCase):
                             self.assertGreaterEqual(left, x1)
                             self.assertLessEqual(right, x2)
                         if mode == "详细":
-                            self.assertIn("理论最高 49.97 分 · 概率 1/1000000",
+                            self.assertIn("理论最高 49.97 分 · 概率 1/100万",
                                           [canvas.itemcget(i, "text") for i in texts])
 
     def test_template_stat_priorities_and_element(self):
