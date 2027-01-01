@@ -5,6 +5,8 @@ import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .tuning import DEFAULT_STRATEGY, DEFAULT_WEIGHTS, PRESETS, validate_weights
+
 
 AUTO_TEMPLATE = "自动匹配"
 DEFAULT_LIMITS = (45, 42, 40, 35, 30)
@@ -41,6 +43,12 @@ def load_template_preferences(path, switches=None):
         for key in switches:
             if isinstance(preferences.get(key), bool):
                 switches[key] = preferences[key]
+        strategy = preferences.get("strategy")
+        switches["strategy"] = strategy if strategy in (*PRESETS, "自定义") else DEFAULT_STRATEGY
+        try:
+            switches["custom_weights"] = validate_weights(preferences.get("custom_weights"))
+        except (TypeError, ValueError, OverflowError):
+            switches["custom_weights"] = DEFAULT_WEIGHTS
     position = preferences.get("window_position")
     if switches is not None and isinstance(position, list) and len(position) == 2 and all(
             type(coord) is int and -2**31 <= coord < 2**31 for coord in position):
@@ -60,12 +68,13 @@ def load_template_preferences(path, switches=None):
 
 def save_template_preferences(path, template, auto_match, target, limits, *,
                               topmost=True, overlay_enabled=True, overlay_advice_reason=False,
-                              prefer_gpu=True, window_position=None):
+                              prefer_gpu=True, window_position=None,
+                              strategy=DEFAULT_STRATEGY, custom_weights=DEFAULT_WEIGHTS):
     path.parent.mkdir(parents=True, exist_ok=True)
     content = json.dumps(dict(template=template, auto_match=auto_match, target=target,
                               grade_limits=limits, topmost=topmost, window_position=window_position,
                               overlay_enabled=overlay_enabled, overlay_advice_reason=overlay_advice_reason,
-                              prefer_gpu=prefer_gpu), ensure_ascii=False)
+                              prefer_gpu=prefer_gpu, strategy=strategy, custom_weights=custom_weights), ensure_ascii=False)
     with TemporaryDirectory(dir=path.parent) as directory:
         temporary = Path(directory) / path.name
         temporary.write_text(content + "\n", encoding="utf-8")

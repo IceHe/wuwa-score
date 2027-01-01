@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sys
 
+from wuwa_score.tuning import DEFAULT_STRATEGY
 from wuwa_score.preferences import parse_target
 from wuwa_score.scoring import (
     double_crit_target_probability, next_rolls, rank_templates,
@@ -35,8 +36,8 @@ def image_report(echo, template=None, *, target=40, detailed=True):
                                     target=target)
 
     score = evaluate(echo)
-    report = dict(template=name, label=label, threshold=score.threshold_percent,
-                  threshold_mode="auto", current=_panel_report(echo, score),
+    report = dict(template=name, label=label, strategy=DEFAULT_STRATEGY,
+                  current=_panel_report(echo, score),
                   comparison_pending=echo.comparison_pending)
     if echo.comparison_left:
         left = evaluate(echo.comparison_left)

@@ -68,7 +68,7 @@ class TestTemplatePreferences(unittest.TestCase):
                 self.assertFalse(hasattr(window, "threshold_input"))
                 window.echo = Echo(3, (), ())
                 window.apply_goals()
-                self.assertGreater(window.score.threshold_percent, 0)
+                self.assertTrue(window.score.continue_tuning)
                 self.assertIn("建议继续", window.score.advice)
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             self.assertNotIn("threshold", saved)
@@ -215,7 +215,7 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(window.advice.get(), f"{window.score.current_score:.2f} 分 · 建议继续")
             self.assertEqual(window.forecast.get(), "≥ 35 分 · 达标率 2.38%")
             self.assertRegex(window.potential_probability.get(), r"^1/\d+[千万亿]?$")
-            self.assertGreater(window.score.threshold_percent, 0)
+            self.assertTrue(window.score.continue_tuning)
             self.assertNotIn("overlay_mode", json.loads(self.path.read_text(encoding="utf-8")))
             window.overlay._paint(1600, 900, window.echo, window.score, "模板")
             canvas = window.overlay.canvas
@@ -227,6 +227,52 @@ class TestTemplatePreferences(unittest.TestCase):
             window.target_input.set("40")
             window.apply_goals()
             self.assertRegex(window.forecast.get(), r"达标率 1/\d+$")
+
+    def test_policy_ignores_stale_result_and_reuses_latest(self):
+        main = (StatRow("导电伤害加成", 15.6, ""), StatRow("攻击", 52, ""))
+        rows = (StatRow("生命%", 7.9, ""), StatRow("生命", 390, ""))
+        with score_window() as window:
+            window.echo = Echo(3, main, rows)
+            window.target_input.set("35")
+            window.apply_goals()
+            self.assertEqual(window.strategy, "节省调谐器")
+            self.assertIsNone(window.score.continue_tuning)
+            first = window.policy_job
+            for strategy in ("均衡", "珍惜胚子"):
+                window.strategy_input.set(strategy)
+                window.apply_goals()
+                self.assertIs(window.policy_job, first)
+            first[1].result(timeout=5)
+            window.poll_policy()
+            self.assertIsNone(window.score.continue_tuning)
+            window.policy_job[1].result(timeout=5)
+            window.poll_policy()
+            self.assertTrue(window.score.continue_tuning)
+            window.strategy_input.set("节省调谐器")
+            window.apply_goals()
+            self.assertIsNone(window.policy_job)
+            self.assertFalse(window.score.continue_tuning)
+            self.assertIn("换胚子更划算", window.advice.get())
+            window.echo = replace(window.echo, sub_rows=rows[:1])
+            window.render()
+            self.assertTrue(window.score.continue_tuning)
+            self.assertIsNone(window.policy_job)
+
+    def test_custom_resource_values_are_validated_and_restored(self):
+        with score_window() as window, patch.object(app.messagebox, "showerror") as error:
+            window.strategy_input.set("自定义")
+            window.show_strategy()
+            window.target_input.set("35")
+            window.weight_inputs[1].set("0")
+            window.apply_goals()
+            error.assert_called_once()
+            self.assertEqual(window.target, 40)
+            window.weight_inputs[1].set("2.5")
+            window.apply_goals()
+        with score_window() as window:
+            self.assertEqual(window.strategy, "自定义")
+            self.assertEqual(window.custom_weights, (20, 2.5, 0))
+            self.assertEqual(window.target, 35)
 
     def test_restart_blocks_during_update_and_recovers_from_launch_failure(self):
         with score_window() as window, patch.object(app, "launch_after_exit") as launch, \
@@ -375,6 +421,8 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertEqual(window.selector.get(), "自动匹配")
             self.assertEqual(window.overlay_template, default_template())
+            window.policy_job[1].result(timeout=5)
+            window.poll_policy()
             self.assertEqual(calculate_echo_score(default_template(), 3, (), echo.sub_rows), window.score)
 
             window.selector.set("守岸人")
@@ -795,17 +843,16 @@ class TestTemplatePreferences(unittest.TestCase):
                 overlay.hide()
                 self.assertIsNone(overlay.fade_key)
 
-    def test_advice_colors_follow_relative_odds_and_actual_outcomes(self):
+    def test_advice_colors_follow_policy_and_actual_outcomes(self):
         from wuwa_score.overlay import advice_color, CONTINUE_COLOR, CAUTION_COLOR, STOP_COLOR
         with score_window() as window:
             window.echo = Echo(3, (), (), anchors=(StatAnchor(.8, .35),))
             window.render()
-            score = replace(window.score, target=35, current_score=10, threshold_percent=.1)
-            for odds, expected in ((0, STOP_COLOR), (.0007, STOP_COLOR), (.00095, CAUTION_COLOR),
-                                   (.0011, CAUTION_COLOR), (.002, CONTINUE_COLOR)):
-                self.assertEqual(advice_color(replace(score, target_probability=odds)), expected)
+            score = replace(window.score, target=35, current_score=10, target_probability=.02)
+            for keep, expected in ((False, STOP_COLOR), (None, CAUTION_COLOR), (True, CONTINUE_COLOR)):
+                self.assertEqual(advice_color(replace(score, continue_tuning=keep)), expected)
             self.assertEqual(advice_color(replace(score, current_score=35)), CONTINUE_COLOR)
-            self.assertEqual(advice_color(replace(score, threshold_percent=0, target_probability=0)), STOP_COLOR)
+            self.assertEqual(advice_color(replace(score, target_probability=0)), STOP_COLOR)
             window.overlay._paint(1600, 900, window.echo, window.score, "模板")
             canvas = window.overlay.canvas
             colors = [canvas.itemcget(i, "fill") for i in canvas.find_all() if canvas.type(i) == "text"

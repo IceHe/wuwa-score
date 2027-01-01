@@ -15,6 +15,7 @@ import json
 import math
 from pathlib import Path
 
+from . import tuning
 from .role_release import ROLE_RELEASE_ORDER
 from .sonata import SONATA_TEMPLATES
 from .template_aliases import ROLE_NOTES
@@ -117,7 +118,7 @@ class EchoScoreResult:
     target_probability: float
     expected_score: float
     advice: str
-    threshold_percent: float = 0.0
+    continue_tuning: bool | None = None
     row_styles: tuple[str, ...] = ()
     main_warning: str = ""
 
@@ -477,11 +478,6 @@ def _remaining_distribution(options, slots, required=frozenset()):
     return distribution, float(distribution @ np.arange(len(distribution))) / 100
 
 
-# Retain promising paths even when the target is rare. See scripts/benchmark_tuning.py.
-# Fraction of fresh success probability required before rolls 1 through 5.
-AUTO_FACTORS = (.20, .16, .12, .12, .16)
-
-
 def _target_odds(names, slots, score_substat, needed):
     options = tuple(
         (name, tuple(round(score_substat(name, tier) * 100) for tier in SUBSTAT_TIERS[name]))
@@ -492,28 +488,44 @@ def _target_odds(names, slots, score_substat, needed):
     return chance, mean_gain
 
 
-def _forecast(candidates, slots, score_substat, current, target, main_score):
+def _forecast(candidates, slots, score_substat, current, target, main_score, weights, solver):
     if not slots:
         reached = current >= target
-        return float(reached), current, "已调谐完 · " + ("达标" if reached else "未达标"), 0.0
+        return float(reached), current, "已调谐完 · " + ("达标" if reached else "未达标"), None
 
     needed = round(target * 100) - round(current * 100)
     chance, mean_gain = _target_odds((name for _, name in candidates), slots, score_substat, needed)
-    threshold = 0.0
-    if chance and needed > 0:
-        fresh = chance
-        if slots < 5:
-            fresh, _ = _target_odds(SUBSTAT_TIERS, 5, score_substat,
-                                    round(target * 100) - round(main_score * 100))
-        threshold = fresh * 100 * AUTO_FACTORS[5 - slots]
     expected = round(current + mean_gain, 2)
     if needed <= 0:
-        advice = "已达标 · 建议保留"
-    elif not chance:
-        advice = "建议停止 · 理论上限不足"
-    else:
-        advice = "建议继续" if chance * 100 >= threshold * (1 - 1e-12) else "建议停止"
-    return chance, expected, advice, threshold
+        return chance, expected, "已达标 · 建议保留", None
+    if not chance:
+        return chance, expected, "建议停止 · 理论上限不足", False
+    if slots == 5:
+        return chance, expected, "建议继续", True
+
+    if solver is None:
+        return chance, expected, "", None
+    gap = round(target * 100) - round(main_score * 100)
+    fresh, _ = _target_odds(SUBSTAT_TIERS, 5, score_substat, gap)
+    if not fresh:
+        return chance, expected, "请复核词条", None
+    rolls = {
+        name: tuning.distribution([round(score_substat(name, v) * 100) for v in tiers],
+                                  _SUBSTAT_TIER_WEIGHTS[name])
+        for name, tiers in SUBSTAT_TIERS.items()
+    }
+    pool = tuple(sorted(rolls.values()))
+    remaining = tuple(sorted(rolls[name] for _, name in candidates))
+    if len(remaining) != len(pool) - (5 - slots):
+        return chance, expected, "请复核词条", None
+    policy = solver(pool, gap, weights, fresh)
+    if policy is None:
+        return chance, expected, "策略计算中…", None
+    if remaining not in policy:
+        return chance, expected, "策略计算失败", None
+    keep = needed <= policy[remaining]
+    advice = "建议继续 · 比换胚子更省" if keep else "建议停止 · 换胚子更划算"
+    return chance, expected, advice, keep
 
 
 def _score_rows(template, cost, main_rows, sub_rows):
@@ -654,7 +666,8 @@ def best_next_roll(template_name, echo, target):
     ), default=None)
 
 
-def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40):
+def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40,
+                         weights=tuning.DEFAULT_WEIGHTS, solver=tuning.solve):
     """Score OCR rows using XW-UID's per-entry truncation and 50-point scale."""
     template = _selected_template(template_name)
     result = _score_rows(template, cost, main_rows, sub_rows)
@@ -673,14 +686,14 @@ def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40)
         2,
     )
     current = round(sum(row_scores), 2)
-    chance, expected, advice, cutoff = _forecast(
-        candidates, remaining_slots, score_substat, current, target,
-        sum(row_scores[:len(main_rows)]),
-    )
     styles, warning = _stat_hints(template, cost, main_rows, sub_rows)
+    chance, expected, advice, keep = _forecast(
+        candidates, remaining_slots, score_substat, current, target,
+        sum(row_scores[:len(main_rows)]), weights, solver if not warning else None,
+    )
     return EchoScoreResult(
         row_styles=styles, main_warning=warning,
-        target=target, threshold_percent=cutoff, target_probability=chance, expected_score=expected,
+        target=target, continue_tuning=keep, target_probability=chance, expected_score=expected,
         advice=warning or advice,
         cost=cost,
         row_scores=row_scores,

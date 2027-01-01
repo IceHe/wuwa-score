@@ -13,7 +13,7 @@ class TestPotentialScoreProbability(unittest.TestCase):
         with patch("wuwa_score.scoring._selected_template", return_value=template):
             return calculate_echo_score("测试模板", 1, (), rows, **goals)
 
-    def test_adaptive_cutoff_uses_same_main_stats_and_remaining_rolls(self):
+    def test_policy_distinguishes_scored_and_unscored_rolls(self):
         main = (StatRow("攻击%", 18, ""), StatRow("生命", 2280, ""))
         defense = StatRow("防御", 50, "")
         hp = StatRow("生命", 360, "")
@@ -28,33 +28,35 @@ class TestPotentialScoreProbability(unittest.TestCase):
         self.assertIn("建议继续", evaluate(defense).advice)
         promising = evaluate(defense, crit)
         weak = evaluate(defense, hp)
-        self.assertAlmostEqual(promising.threshold_percent, fresh.target_probability * 100 * .2 * 3 / 5)
-        self.assertEqual(promising.threshold_percent, weak.threshold_percent)
         self.assertIn("建议继续", promising.advice)
         self.assertIn("建议停止", weak.advice)
-        self.assertLess(evaluate(target=45).threshold_percent, fresh.threshold_percent)
         self.assertIn("建议继续", evaluate(target=45).advice)
 
-    def test_late_roll_cutoffs_track_fresh_odds(self):
-        weights = {"暴击": 1}
-        fresh = self.score(weights, target=9.9).target_probability
-        stats = ("攻击%", "共鸣效率", "生命%", "防御%")
-        for count, factor in enumerate((.20, .16, .12, .12, .16)):
-            result = self.score(weights, *stats[:count], target=9.9)
-            self.assertAlmostEqual(result.threshold_percent, fresh * 100 * factor)
+    def test_double_hp_depends_on_resources_without_changing_natural_odds(self):
+        from wuwa_score.tuning import PRESETS, solve
+        main = (StatRow("导电伤害加成", 15.6, ""), StatRow("攻击", 52, ""))
+        rows = (StatRow("生命%", 7.9, ""), StatRow("生命", 390, ""))
+        for name, (weights, _) in PRESETS.items():
+            result = calculate_echo_score("角色-通用", 3, main, rows, target=35, weights=weights)
+            self.assertEqual(result.continue_tuning, name == "珍惜胚子")
+            self.assertAlmostEqual(result.target_probability, .003986926772358)
+            self.assertEqual(result.current_score, 7.5)
+        hits = solve.cache_info().hits
+        result = calculate_echo_score("角色-通用", 3, main, rows[:1], target=35, weights=weights)
+        self.assertEqual(solve.cache_info().hits, hits + 1)
+        self.assertTrue(result.continue_tuning)
 
     def test_expensive_final_stages_can_stop_even_with_possible_target(self):
         main = (StatRow("暴击", 22, ""), StatRow("攻击", 150, ""))
         rows = (StatRow("防御%", 10, ""), StatRow("生命%", 7.9, ""), StatRow("防御", 60, ""))
         result = calculate_echo_score("通用", 4, main, rows, target=30)
         self.assertAlmostEqual(result.target_probability * 100, 1.0009493)
-        self.assertAlmostEqual(result.threshold_percent, 1.2470453)
-        self.assertEqual(result.advice, "建议停止")
+        self.assertIn("建议停止", result.advice)
 
     def test_simulation_refunds_only_failed_pieces(self):
         from scripts.benchmark_tuning import resources
-        # One failed +5 for each successful +10.
-        self.assertEqual(resources([0, 0, .5], [0, .5, 0]), (2, 27, 17625))
+        # One failed +5 for each successful +25.
+        self.assertEqual(resources([0]*5 + [.5], [0, .5, 0, 0, 0, 0]), (2, 57, 144500))
 
     def test_target_uses_all_qualifying_tiers_and_threshold(self):
         existing = ("攻击%", "共鸣效率", "生命%", "防御%")

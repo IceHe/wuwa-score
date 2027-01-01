@@ -88,13 +88,11 @@ def advice_color(score):
         return STOP_COLOR
     if score.current_score >= score.target:
         return CONTINUE_COLOR
-    chance = score.target_probability * 100
-    if not chance:
+    if not score.target_probability:
         return STOP_COLOR
-    # Visual cue only. Do not change the decision at the actual cutoff.
-    if score.threshold_percent and .8 <= chance / score.threshold_percent <= 1.2:
+    if score.continue_tuning is None:
         return CAUTION_COLOR
-    return CONTINUE_COLOR if chance >= score.threshold_percent else STOP_COLOR
+    return CONTINUE_COLOR if score.continue_tuning else STOP_COLOR
 
 
 def final_summary(score):
