@@ -45,6 +45,26 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             self.assertEqual(window.threshold, 0)
 
+    def test_missing_template_and_background_notice(self):
+        with score_window() as window, patch.object(window, "start_update") as update:
+            selector = window.selector
+            old = selector.selected
+            selector.set("查询不存在的角色")
+            selector._show(selector.get())
+            self.assertTrue(selector._is_open())
+            self.assertEqual(window.settings.state(), "withdrawn")
+            selector._confirm(None)
+            self.assertEqual(selector.get(), old)
+            self.assertIn("查询不存在的角色", window.template_note.get())
+            update.assert_not_called()
+            window.update_button.invoke()
+            update.assert_called_once_with("templates")
+            window.update_checks.put(window.version.get())
+            window.poll()
+            self.assertIn("有新版本", window.root.title())
+            window.show_update_notice(False)
+            self.assertEqual(window.root.title(), window.base_title)
+
     def test_compact_dashboard_and_settings(self):
         self.path.parent.mkdir()
         self.path.write_text('{"overlay_mode":"极简"}', encoding="utf-8")
@@ -567,5 +587,5 @@ class TestTemplatePreferences(unittest.TestCase):
             window.echo = Echo(3, (), ())
             with (patch.object(app, "reload_templates", return_value=True),
                   patch.object(app, "template_names", return_value=[default_template()])):
-                window.reload_updated_templates("更新角色权重")
+                window.reload_updated_templates("更新角色评分模板")
             self.assertEqual(default_template(), window.applied_template_label)

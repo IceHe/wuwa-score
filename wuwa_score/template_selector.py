@@ -5,12 +5,13 @@ from tkinter import ttk
 
 
 class TemplateSelector(ttk.Combobox):
-    def __init__(self, parent, choices, selected, on_select, **kwargs):
+    def __init__(self, parent, choices, selected, on_select, on_missing=None, **kwargs):
         self.query = tk.StringVar(master=parent, value=selected)
         super().__init__(parent, values=choices, textvariable=self.query, **kwargs)
         self.choices = tuple(choices)
         self.selected = selected
         self.on_select = on_select
+        self.on_missing = on_missing
         self._setting_selection = False
 
         window = self.winfo_toplevel()
@@ -25,6 +26,9 @@ class TemplateSelector(ttk.Combobox):
         self.scrollbar = ttk.Scrollbar(self.popup, orient="vertical", command=self.suggestions.yview)
         self.suggestions.configure(yscrollcommand=self.scrollbar.set)
 
+        self.missing = ttk.Button(self.popup, style="Score.TButton", text="无匹配 · 打开模板更新",
+                                  command=self._update_missing, takefocus=False)
+        self.missing.bind("<ButtonPress-1>", self._update_missing)
         self.query.trace_add("write", self._on_edit)
         self.bind("<ButtonPress-1>", self._on_entry_click)
         self.bind("<Down>", lambda _event: self._move(1))
@@ -63,11 +67,20 @@ class TemplateSelector(ttk.Combobox):
         query = text.strip().casefold()
         matches = [name for name in self.choices if query in name.casefold()]
         self.configure(values=matches)
+        self.suggestions.delete(0, "end")
         if not matches:
-            self._hide()
+            if not self.on_missing:
+                self._hide()
+                return
+            self.suggestions.grid_remove()
+            self.scrollbar.grid_remove()
+            self.missing.grid(row=0, column=0, sticky="ew")
+            self.popup.place(in_=self, rely=1, relwidth=1)
+            self.popup.lift()
             return
 
-        self.suggestions.delete(0, "end")
+        self.missing.grid_remove()
+        self.suggestions.grid()
         self.suggestions.insert("end", *matches)
         self.suggestions.configure(height=min(8, len(matches)))
         if len(matches) > 8:
@@ -97,7 +110,7 @@ class TemplateSelector(ttk.Combobox):
         return "break"
 
     def _on_window_click(self, event):
-        if event.widget not in (self, self.popup, self.suggestions, self.scrollbar):
+        if event.widget not in (self, self.missing, self.popup, self.suggestions, self.scrollbar):
             self._hide()
 
     def _highlight(self, index):
@@ -108,14 +121,23 @@ class TemplateSelector(ttk.Combobox):
     def _move(self, direction):
         if not self._is_open():
             self._show("" if self.get() == self.selected else self.get())
-        else:
+        elif self.suggestions.size():
             selection = self.suggestions.curselection()
             current = selection[0] if selection else 0
             index = max(0, min(self.suggestions.size() - 1, current + direction))
             self._highlight(index)
         return "break"
 
+    def _update_missing(self, _event=None):
+        query = self.get().strip()
+        self._set_selection(self.selected)
+        if query and self.on_missing:
+            self.on_missing(query)
+        return "break"
+
     def _confirm(self, _event):
+        if self._is_open() and not self.suggestions.size():
+            return self._update_missing()
         selection = self.suggestions.curselection() if self._is_open() else ()
         entered = self.get().strip()
         if selection:

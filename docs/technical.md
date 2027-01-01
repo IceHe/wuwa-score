@@ -67,7 +67,7 @@ CPU 识别使用 OpenVINO。GPU 识别使用 ONNX Runtime 的 DirectML 执行提
 .\.venv\Scripts\python.exe scripts\update_xwuid_echo_templates.py
 ```
 
-如果本机已有上游资源检出，可以在命令末尾加 `--no-fetch <资源目录>`。直接运行模板脚本会更新仓库中的模板快照。通过窗口更新的权重保存在 `cache/live-templates.json`，也会立即刷新评分窗口。程序更新会保留此文件。当缓存的上游提交时间晚于内置快照时使用缓存，否则使用内置快照。旧版缓存可通过「更新角色权重」补齐提交时间。
+如果本机已有上游资源检出，可以在命令末尾加 `--no-fetch <资源目录>`。直接运行模板脚本会更新仓库中的模板快照。通过窗口更新的权重保存在 `cache/live-templates.json`，也会立即刷新评分窗口。程序更新会保留此文件。当缓存的上游提交时间晚于内置快照时使用缓存，否则使用内置快照。旧版缓存可通过「更新角色评分模板」补齐提交时间。
 
 头像匹配使用 XW-UID 资源仓库中 `resource/avatar/role_head_*.png` 的局部纹理特征。资源缓存更新后，可运行 `.venv/Scripts/python.exe scripts/build_echo_portrait_fingerprints.py` 重新生成匹配数据。文件内记录了来源提交号。
 

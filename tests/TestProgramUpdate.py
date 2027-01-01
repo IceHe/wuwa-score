@@ -9,6 +9,18 @@ from scripts import update_program
 
 
 class TestProgramUpdate(unittest.TestCase):
+    def test_startup_notice_follows_installed_channel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(update_program, "fetch", return_value=b'{"status":"ahead"}') as fetch:
+                self.assertEqual(update_program.available_update(root, "开发版 · 1234abcd"), "main")
+                self.assertIn("/compare/1234abcd...main", fetch.call_args.args[0])
+                fetch.return_value = b'{"status":"behind"}'
+                self.assertIsNone(update_program.available_update(root, "开发版 · 1234abcd"))
+            (root / update_program.VERSION_FILE).write_text("v2026.12.28")
+            with patch.object(update_program, "package_source", return_value=("url", "v2027.01.01")):
+                self.assertEqual(update_program.available_update(root, "开发版"), "v2027.01.01")
+
     def test_checkout_fetches_release_tags_even_when_head_is_current(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

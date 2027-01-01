@@ -81,7 +81,11 @@ class ScoreWindow:
         self.analyzing = False
         self.prefer_gpu = threading.Event()
 
-        root.title("wuwa-score · 声骸评分")
+        self.base_title = "wuwa-score · 声骸评分"
+        self.update_available = False
+        self.update_checks = queue.SimpleQueue()
+        self.missing_query = ""
+        root.title(self.base_title)
         root.configure(background=BG)
         # Start between the two game panels so the window does not cover
         # the stats it needs to capture on a typical single-display setup.
@@ -130,7 +134,7 @@ class ScoreWindow:
             row=0, column=0, padx=(0, 6)
         )
         self.selector = TemplateSelector(
-            controls, choices, self.applied_template_label, self.select_template, font=(FONT, 9),
+            controls, choices, self.applied_template_label, self.select_template, on_missing=self.missing_template, font=(FONT, 9),
             style="Score.TCombobox"
         )
         self.selector.grid(row=0, column=1, sticky="ew")
@@ -208,7 +212,7 @@ class ScoreWindow:
         footer = tk.Frame(content, background=BG)
         footer.grid(row=4, column=0, sticky="ew", pady=(5, 0))
         layout = tk.Frame(footer, bg=BG)
-        layout.pack(fill="x", pady=(6, 8))
+        layout.pack(fill="x", pady=(6, 2))
         self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
         ttk.Checkbutton(
             layout, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
@@ -227,8 +231,6 @@ class ScoreWindow:
                    command=self.open_analysis).pack(side="right", padx=6)
         self.version = tk.StringVar(value=build_label(ROOT))
         self.gpu_status = tk.StringVar(value="正在检测 GPU…")
-        tk.Label(footer, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left")
-        tk.Label(footer, textvariable=self.gpu_status, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="right")
         ttk.Button(
             footer, text="作者 IceHe何瀚清", style="Score.Link.TButton", cursor="hand2",
             command=lambda: webbrowser.open_new_tab(AUTHOR_URL),
@@ -243,12 +245,32 @@ class ScoreWindow:
         self.overlay = ScoreOverlay(root)
         root.after(60, self.poll)
 
+    def check_version(self, installed):
+        try:
+            from scripts.update_program import available_update
+            if available_update(ROOT, installed):
+                self.update_checks.put(installed)
+        except Exception:
+            logging.debug("Background version check failed", exc_info=True)
+
+    def show_update_notice(self, available):
+        self.update_available = available
+        self.root.title(self.base_title + (" · 有新版本" if available else ""))
+        self.program_button.configure(text="更新程序 ↑" if available else "更新程序")
+
+    def missing_template(self, query):
+        self.missing_query = query
+        self.template_message.grid()
+        self.template_note.set(f"未找到「{query[:14]}」。可更新角色评分模板后重试。")
+        self.open_settings()
+        self.update_button.focus_set()
+
     def open_settings(self):
         if not self.settings.winfo_ismapped():
             self.target_input.set(f"{self.target:g}")
             self.threshold_input.set("自动" if self.threshold is None else f"{self.threshold:g}")
             if self.update_job is None and not self.program_updated:
-                self.update_status.set(self.version.get())
+                self.update_status.set("有新版本可用" if self.update_available else "")
             self.settings.update_idletasks()
             x = self.root.winfo_rootx() + (self.root.winfo_width() - self.settings.winfo_reqwidth()) // 2
             y = self.root.winfo_rooty() + (self.root.winfo_height() - self.settings.winfo_reqheight()) // 2
@@ -324,15 +346,21 @@ class ScoreWindow:
         tk.Label(gpu_controls, textvariable=self.gpu_status, bg=PANEL, fg=MUTED,
                  font=(FONT, 9)).grid(row=1, column=1, sticky="e", pady=(8, 0))
 
-        self.update_status = tk.StringVar(value=self.version.get())
+        self.update_status = tk.StringVar()
         actions = section("版本更新", self.update_status)
         self.program_button = ttk.Button(actions, text="更新程序", style="Score.TButton",
                                          command=lambda: self.start_update("program"))
-        self.update_button = ttk.Button(actions, text="更新角色权重", style="Score.TButton",
+        self.update_button = ttk.Button(actions, text="更新角色评分模板", style="Score.TButton",
                                         command=lambda: self.start_update("templates"))
         pair(self.program_button, self.update_button, 1)
+        self.template_note = tk.StringVar()
+        self.template_message = tk.Label(actions, textvariable=self.template_note, anchor="w", bg=PANEL, fg=ACCENT,
+                 font=(FONT, 9), wraplength=300)
+        self.template_message.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        self.template_message.grid_remove()
         credits = tk.Frame(content, background=BG)
         credits.pack(fill="x")
+        tk.Label(credits, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 8)).pack(side="left")
         ttk.Button(
             credits, text="GitHub ↗", style="Score.Link.TButton", cursor="hand2",
             command=lambda: webbrowser.open_new_tab(PROJECT_URL),
@@ -388,6 +416,8 @@ class ScoreWindow:
         dialog.grab_set()
 
     def select_template(self, name):
+        self.missing_query = ""
+        self.template_message.grid_remove()
         self.manual_template = self.saved_template = name
         self.apply_template_preferences()
 
@@ -462,7 +492,7 @@ class ScoreWindow:
     def start_update(self, target):
         if self.update_job is not None or self.program_updated:
             return
-        title = "更新程序" if target == "program" else "更新角色权重"
+        title = "更新程序" if target == "program" else "更新角色评分模板"
         install_git = find_git() is None
         if install_git:
             approved = messagebox.askyesno(
@@ -511,6 +541,8 @@ class ScoreWindow:
         with output:
             output.seek(0)
             details = output.read().decode("utf-8", errors="replace").strip()
+        if code == 0 and target == "program":
+            self.show_update_notice(False)
         self.program_updated = code == 0 and target == "program" and details.endswith("PROGRAM_UPDATED")
         if self.program_updated:
             self.update_status.set("已更新 · 请重启")
@@ -532,7 +564,7 @@ class ScoreWindow:
         try:
             changed = reload_templates()
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-            self.show_update_error(title, f"无法加载权重文件。当前评分继续使用已加载的权重。\n\n{error}")
+            self.show_update_error(title, f"无法加载角色评分模板。当前评分继续使用原有模板。\n\n{error}")
             return
 
         self.roll_key = None
@@ -542,6 +574,11 @@ class ScoreWindow:
         if self.last_matched_template not in choices:
             self.last_matched_template = None
         self.selector.replace_choices(choices, self.manual_template or default_template())
+        if self.missing_query:
+            matches = [name for name in choices if self.missing_query.casefold() in name.casefold()]
+            self.template_note.set(f"已找到 {len(matches)} 套匹配模板，请返回主窗口选择。" if matches else
+                                   "仍未匹配，请检查角色名或等待上游收录。")
+            self.missing_query = ""
         self.render()
         count = len(choices)
         self.update_status.set(f"已生效 · {count} 套" if changed else f"已是最新 · {count} 套")
@@ -551,6 +588,13 @@ class ScoreWindow:
         messagebox.showerror(title, details, parent=self.root)
 
     def poll(self):
+        if not self.update_checks.empty():
+            installed = self.update_checks.get_nowait()
+            updating_program = self.update_job is not None and self.update_job[2] == "program"
+            if installed == self.version.get() and not self.program_updated and not updating_program:
+                self.show_update_notice(True)
+                if self.update_job is None:
+                    self.update_status.set("有新版本可用")
         events = []
         for _ in range(64):
             try:
@@ -780,6 +824,8 @@ def run(template):
     worker = threading.Thread(target=scan_live, args=(updates, stop),
                               kwargs={"prefer_gpu": window.prefer_gpu}, name="Echo OCR")
     worker.start()
+    threading.Thread(target=window.check_version, args=(window.version.get(),),
+                     name="Version check", daemon=True).start()
     try:
         root.mainloop()
     finally:

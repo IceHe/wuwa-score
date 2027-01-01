@@ -16,7 +16,8 @@ from wuwa_score.git_support import ROOT, fetch, find_git, git_environment, insta
 
 
 REPO_URL = "https://github.com/IceHe/wuwa-score"
-LATEST_RELEASE = "https://api.github.com/repos/IceHe/wuwa-score/releases/latest"
+REPO_API = "https://api.github.com/repos/IceHe/wuwa-score"
+LATEST_RELEASE = f"{REPO_API}/releases/latest"
 PROGRAM_FILES = {"LICENSE.txt", "NOTICE.md", "README.md", "install.cmd", "main.py",
                  "requirements.txt", "start.cmd"}
 PROGRAM_DIRS = {"docs", "scripts", "wuwa_score"}
@@ -44,6 +45,18 @@ def version_key(tag):
         raise ValueError(f"无法解析发布版本号 {tag!r}。")
     components = [int(value) for value in tag[1:].split(".")]
     return (*components, 0) if len(components) == 3 else tuple(components)
+
+
+def available_update(root, version):
+    """Read remote metadata only. Match the updater's release and main channels."""
+    if not (root / ".git").exists() and (root / VERSION_FILE).is_file():
+        _, tag = package_source(root)
+        return tag
+    commit = version.split(" · ")[-1]
+    if not re.fullmatch(r"[0-9a-f]{8,40}", commit):
+        return None
+    comparison = json.loads(fetch(f"{REPO_API}/compare/{commit}...main?per_page=1"))
+    return "main" if comparison["status"] == "ahead" else None
 
 
 def package_source(root):
