@@ -103,6 +103,19 @@ class TestTemplatePreferences(unittest.TestCase):
                 self.assertEqual(table.winfo_height(), table.winfo_reqheight())
                 self.assertLessEqual(last.winfo_y() + last.winfo_height(), table.winfo_height())
 
+    def test_goals_keep_table_position_across_recognition(self):
+        with score_window() as window:
+            window.root.deiconify()
+            positions = set()
+            for count in (None, 0, 5, None):
+                rows = tuple(StatRow(name, value, "") for name, value in
+                             (("暴击", 7.5), ("暴击伤害", 15), ("生命", 320), ("攻击", 40), ("防御", 50)))
+                window.echo = None if count is None else Echo(1, (), rows[:count])
+                window.render()
+                window.root.update()
+                positions.add((window.forecast_label.master.winfo_height(), window.rows.winfo_y()))
+            self.assertEqual(len(positions), 1)
+
     def test_compact_dashboard_and_settings(self):
         self.path.parent.mkdir()
         self.path.write_text('{"overlay_mode":"极简"}', encoding="utf-8")

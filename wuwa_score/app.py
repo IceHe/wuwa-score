@@ -203,6 +203,7 @@ class ScoreWindow:
         self.roll_hint = tk.StringVar()
         self.roll_label = tk.Label(goals, textvariable=self.roll_hint, bg=PANEL, fg=MUTED,
                                    anchor="w", font=(FONT, 9))
+        # Keep the prediction line mapped even when its text is empty.
         self.roll_label.grid(row=2, column=0, columnspan=2, sticky="ew")
         self.cost = tk.StringVar()
         tk.Label(scores, textvariable=self.cost, bg=BG, fg=MUTED, font=(FONT, 9),
@@ -854,10 +855,6 @@ class ScoreWindow:
             self.roll_key = key
             self.roll_due = monotonic() + .15 if key else None
             self.roll_hint.set("")
-        if key:
-            self.roll_label.grid()
-        else:
-            self.roll_label.grid_remove()
 
     def _render_current(self):
         if self.pulls is not None or not self.echo or self.echo.review or len(self.echo.sub_rows) >= 5:
@@ -877,10 +874,6 @@ class ScoreWindow:
         self.potential_title.configure(text="目标分" if done else "理论最高")
         self.detail_titles[0].configure(text="双暴" if done else "双暴概率")
         self.detail_titles[1].configure(text="目标分差" if done else "达成概率")
-        if done:
-            self.forecast_label.grid_remove()
-        else:
-            self.forecast_label.grid()
         if self.echo is None:
             self.score = None
             self.current.set("—")
