@@ -59,7 +59,7 @@ class TestImageReport(unittest.TestCase):
             self.assertEqual(main.score_image("test.png", None, json_output=True), 0)
             result = json.loads(output.getvalue())
             self.assertEqual(result["template"], "心")
-            self.assertEqual(result["label"], "临时评分模板 · 心")
+            self.assertEqual(result["label"], "自动匹配 · 心")
             reader.return_value.model.text_recognizer.assert_not_called()
 
         echo = replace(echo, set_name="衔梦照世之心", context_role_id="1308")

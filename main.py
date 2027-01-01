@@ -28,7 +28,7 @@ def image_report(echo, template=None, *, target=40, detailed=True):
     matched = echo.automatic_template if template is None else None
     temporary = template_for_echo_set(echo) if template is None and not (matched or echo.review) else None
     name = find_template_name(template) or template or matched or temporary or default_template()
-    label = (f"临时评分模板 · {temporary}" if temporary else
+    label = (f"自动匹配 · {temporary}" if temporary else
              format_template_label(name, automatic=matched is not None, user_specified=template is not None))
 
     def evaluate(item):

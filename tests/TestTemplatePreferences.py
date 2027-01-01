@@ -530,8 +530,8 @@ class TestTemplatePreferences(unittest.TestCase):
             future.set_result(("熔光熊", "衔梦照世之心"))
             window.detail_job = future, echo, window.history[0]
             window.poll_details()
-            self.assertEqual(window.selector.get(), "临时评分模板 · 心")
-            self.assertEqual(window.overlay_template, "临时评分模板 · 心")
+            self.assertEqual(window.selector.get(), "自动匹配 · 心")
+            self.assertEqual(window.overlay_template, "自动匹配 · 心")
             self.assertEqual(window.score, calculate_echo_score("心", 3, echo.main_rows, ()))
             self.assertEqual(window.roll_key[0], "心")
             self.assertFalse(self.path.exists())

@@ -959,7 +959,7 @@ class ScoreWindow:
         if not self.auto_match:
             return self.active_template
         if self.set_matched_template:
-            return f"临时评分模板 · {self.set_matched_template}"
+            return f"{AUTO_TEMPLATE} · {self.set_matched_template}"
         if self.role_matched_template:
             return f"{AUTO_TEMPLATE} · {self.role_matched_template}"
         return AUTO_TEMPLATE
