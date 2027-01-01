@@ -225,28 +225,39 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertFalse(window.overlay_enabled.get())
             self.assertTrue(window.prefer_gpu.is_set())
 
-    def test_main_window_gpu_switch_requires_support(self):
+    def test_gpu_default_waits_for_model_and_respects_explicit_cpu(self):
         from wuwa_score.scanner import GpuStatus
 
         with score_window() as window:
-            self.assertEqual(window.gpu_button.winfo_toplevel(), window.root)
+            self.assertEqual(window.gpu_button.winfo_toplevel(), window.settings)
+            self.assertTrue(window.prefer_gpu.is_set())
+            self.assertFalse(window.gpu_selected.get())
             self.assertTrue(window.gpu_button.instate(("disabled",)))
-            window.updates.put(GpuStatus(False))
-            window.poll()
-            self.assertTrue(window.gpu_button.instate(("disabled",)))
-            window.gpu_button.invoke()
-            self.assertFalse(window.prefer_gpu.is_set())
-
+            self.assertIn("正在检测", window.gpu_status.get())
             window.updates.put(GpuStatus(True))
             window.poll()
-            self.assertFalse(window.gpu_button.instate(("disabled",)))
+            self.assertIn("正在加载", window.gpu_status.get())
+            self.assertFalse(window.gpu_selected.get())
+            window.update_gpu_status(GpuStatus(True, active=True))
+            self.assertTrue(window.gpu_selected.get())
+            self.assertEqual(window.gpu_status.get(), "OCR · GPU")
+            window.gpu_button.invoke()
+            self.assertFalse(window.prefer_gpu.is_set())
+
+        with score_window() as window:
+            self.assertFalse(window.prefer_gpu.is_set())
+            window.update_gpu_status(GpuStatus(True))
+            self.assertEqual(window.gpu_status.get(), "OCR · CPU")
             window.gpu_button.invoke()
             self.assertTrue(window.prefer_gpu.is_set())
-
-            window.updates.put(GpuStatus(False))
-            window.poll()
+            window.update_gpu_status(GpuStatus(False))
             self.assertTrue(window.gpu_button.instate(("disabled",)))
+            self.assertFalse(window.gpu_selected.get())
             self.assertFalse(window.prefer_gpu.is_set())
+            window.save_preferences()
+
+        with score_window() as window:
+            self.assertTrue(window.prefer_gpu.is_set())
 
     def test_unmatched_echo_uses_last_match_until_a_new_role_is_recognized(self):
         echo = Echo(3, (), (StatRow("暴击", 10.5, "10.5%"),))

@@ -67,7 +67,7 @@ class ScoreWindow:
         self.game = None
         self.score = None
         choices = template_names()
-        switches = dict(topmost=False, overlay_enabled=True, prefer_gpu=False)
+        switches = dict(topmost=False, overlay_enabled=True, prefer_gpu=True)
         (self.saved_template, automatic, self.target, self.threshold,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         manual_template = template or self.saved_template
@@ -79,8 +79,9 @@ class ScoreWindow:
         self.restarting = False
         self.analyzing = False
         self.prefer_gpu = threading.Event()
-        self.gpu_selected = tk.BooleanVar(value=switches["prefer_gpu"])
-        if self.gpu_selected.get():
+        self.gpu_preference = switches["prefer_gpu"]
+        self.gpu_selected = tk.BooleanVar(value=False)
+        if self.gpu_preference:
             self.prefer_gpu.set()
         self.gpu_active = False
 
@@ -157,18 +158,11 @@ class ScoreWindow:
             command=self.toggle_topmost,
         ).grid(row=1, column=2, padx=(8, 0), pady=(8, 0))
 
-        recognition_controls = tk.Frame(controls, bg=BG)
-        recognition_controls.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
-        self.gpu_button = ttk.Checkbutton(
-            recognition_controls, style="Score.TCheckbutton", text="优先使用 GPU",
-            variable=self.gpu_selected, command=self.select_gpu, state="disabled",
-        )
-        self.gpu_button.pack(side="left", padx=(0, 8))
         self.overlay_enabled = tk.BooleanVar(value=switches["overlay_enabled"])
         ttk.Checkbutton(
-            recognition_controls, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
+            controls, style="Score.TCheckbutton", text="游戏浮层", variable=self.overlay_enabled,
             command=self.toggle_overlay,
-        ).pack(side="right")
+        ).grid(row=1, column=0, sticky="w", pady=(8, 0))
 
         scores = tk.Frame(content, background=BG)
         scores.grid(row=2, column=0, sticky="ew", pady=(0, 4))
@@ -404,6 +398,15 @@ class ScoreWindow:
         pair(ttk.Button(goals, text="等级设置", style="Score.TButton", command=self.edit_grades),
              ttk.Button(goals, text="应用目标", style="Apply.Score.TButton", command=self.apply_goals), 4)
 
+        recognition = section("文字识别", self.gpu_status)
+        style.configure("Panel.Score.TCheckbutton", background=PANEL)
+        style.map("Panel.Score.TCheckbutton", background=[("active", PANEL)])
+        self.gpu_button = ttk.Checkbutton(
+            recognition, style="Panel.Score.TCheckbutton", text="优先使用 GPU",
+            variable=self.gpu_selected, command=self.select_gpu, state="disabled",
+        )
+        self.gpu_button.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+
         self.update_status = tk.StringVar()
         actions = section("版本更新", self.update_status)
         self.program_button = ttk.Button(actions, text="更新至最新版", style="Score.TButton",
@@ -528,13 +531,14 @@ class ScoreWindow:
             save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, not self.fixed_template.get(),
                                       self.target, self.threshold, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
-                                      prefer_gpu=self.gpu_selected.get())
+                                      prefer_gpu=self.gpu_preference)
         except OSError:
             logging.exception("Could not save scoring template preferences")
 
     def select_gpu(self):
+        self.gpu_preference = self.gpu_selected.get()
         self.save_preferences()
-        if self.gpu_selected.get():
+        if self.gpu_preference:
             self.gpu_status.set("OCR · GPU" if self.gpu_active else "正在加载 GPU…")
             self.prefer_gpu.set()
         else:
@@ -543,11 +547,14 @@ class ScoreWindow:
 
     def update_gpu_status(self, status):
         self.gpu_active = status.active
+        self.gpu_selected.set(status.active and self.gpu_preference)
         if status.available:
-            self.gpu_button.state(["!disabled"])
-            if self.prefer_gpu.is_set() and not status.active:
+            if self.gpu_preference and not status.active:
+                self.prefer_gpu.set()
+                self.gpu_button.state(["disabled"])
                 self.gpu_status.set("正在加载 GPU…")
             else:
+                self.gpu_button.state(["!disabled"])
                 self.gpu_status.set("OCR · GPU" if status.active else "OCR · CPU")
         else:
             self.prefer_gpu.clear()

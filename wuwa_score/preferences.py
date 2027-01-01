@@ -63,7 +63,7 @@ def load_template_preferences(path, switches=None):
 
 
 def save_template_preferences(path, template, auto_match, target, threshold, limits, *,
-                              topmost=False, overlay_enabled=True, prefer_gpu=False):
+                              topmost=False, overlay_enabled=True, prefer_gpu=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     content = json.dumps(dict(template=template, auto_match=auto_match, target=target,
                               threshold=threshold, threshold_mode="auto" if threshold is None else "fixed",
