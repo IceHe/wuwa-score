@@ -33,6 +33,7 @@ from .scoring import (
     best_next_roll, preview_score, reload_templates, substat_tier, tier_emphasis, template_for_echo_set, template_names,
 )
 from .template_selector import TemplateSelector
+from .window_scale import WindowScale
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_PREFERENCES = ROOT / "cache" / "score-preferences.json"
@@ -215,17 +216,20 @@ class ScoreWindow:
         self.tabs = ttk.Notebook(root, style="Score.TNotebook")
         self.tabs.grid(row=0, column=0, sticky="nsew", padx=14, pady=(10, 0))
         self.tabs.enable_traversal()
-        label_width = tkfont.Font(root=root, font=style.lookup(tab, "font")).measure("0" * 6)
+        self.window_scale = None
 
-        def fit_tabs(event):
+        def fit_tabs(event=None):
             # Centre the strip over the notebook client, including its two-pixel border.
-            inset = 2
+            factor = self.window_scale.factor if self.window_scale else 1
+            inset = max(2, round(2 * factor))
+            vertical = round(7 * factor)
+            label_width = tkfont.Font(root=root, font=style.lookup(tab, "font")).measure("0" * 6)
             count = len(self.tabs.tabs())
-            width, extra = divmod(event.width - 2 * inset, count)
+            width, extra = divmod(self.tabs.winfo_width() - 2 * inset, count)
             left, odd = divmod(max(0, width - label_width), 2)
             style.configure("Score.TNotebook", tabmargins=(inset + extra // 2, 0, inset + extra - extra // 2, 0))
-            style.map(tab, padding=[("selected", (left, 7, left + odd, 7)),
-                                    ("!selected", (left, 7, left + odd, 7))])
+            style.map(tab, padding=[("selected", (left, vertical, left + odd, vertical)),
+                                    ("!selected", (left, vertical, left + odd, vertical))])
 
         self.tabs.bind("<Configure>", fit_tabs)
 
@@ -382,11 +386,29 @@ class ScoreWindow:
         border = max(0, root.winfo_rootx() - root.winfo_x())
         title = max(0, root.winfo_rooty() - root.winfo_y())
         height = min(root.winfo_reqheight(), root.winfo_screenheight() - 90)
-        root.minsize(390, height)
-        root.maxsize(root.maxsize()[0], height)
+        root.minsize(width, height)
         x, y = startup_position(self.window_position, width + 2 * border, height + title + border, areas)
         # Tk interprets a bare minus as a distance from the right or bottom edge.
         root.geometry(f"{width}x{height}+{x}+{y}")
+        def redraw_scaled():
+            from PIL import Image, ImageTk
+
+            factor = self.window_scale.factor
+            size = tuple(max(1, round(n * factor)) for n in self.logo_source.size)
+            self.about_logo = ImageTk.PhotoImage(self.logo_source.resize(size, Image.Resampling.LANCZOS), master=root)
+            self.about_logo_label.configure(image=self.about_logo)
+            fit_tabs()
+            self.draw_pulls()
+            self.render()
+
+        # Capture grid padding for rows that are normally hidden.
+        hidden = (*self.roll_widgets, self.update_notice, self.weight_panel, self.template_message)
+        hidden = [widget for widget in hidden if not widget.winfo_manager()]
+        for widget in hidden:
+            widget.grid()
+        self.window_scale = WindowScale(root, style, width, height, work_areas, redraw_scaled)
+        for widget in hidden:
+            widget.grid_remove()
         self.bind_entry_focus(root)
         root.bind("<Configure>", self.track_position, add="+")
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -584,8 +606,12 @@ class ScoreWindow:
         self.gpu_button.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
     def create_about(self):
-        self.about_logo = tk.PhotoImage(master=self.about, file=str(ROOT / "wuwa_score" / "about-logo.png"))
-        tk.Label(self.about, image=self.about_logo, bg=BG, bd=0).pack(pady=(18, 8))
+        from PIL import Image, ImageTk
+
+        self.logo_source = Image.open(ROOT / "wuwa_score" / "about-logo.png").convert("RGBA")
+        self.about_logo = ImageTk.PhotoImage(self.logo_source, master=self.about)
+        self.about_logo_label = tk.Label(self.about, image=self.about_logo, bg=BG, bd=0)
+        self.about_logo_label.pack(pady=(18, 8))
         tk.Label(self.about, text="wuwa-score", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack()
         tk.Label(self.about, textvariable=self.version, bg=BG, fg=MUTED, font=(FONT, 9)).pack(pady=(0, 18))
         self.update_status = tk.StringVar()
@@ -1084,14 +1110,15 @@ class ScoreWindow:
     def draw_pulls(self, event=None):
         self.pull_panel.delete("all")
         width = self.pull_panel.winfo_width()
+        factor = self.window_scale.factor if self.window_scale else 1
         if self.pulls is not None and width >= 300:
-            paint_pull_table(self.pull_panel, 1, 1, width - 2, self.pulls)
+            paint_pull_table(self.pull_panel, 1, 1, width - 2, self.pulls, scale=factor)
         elif self.pulls is None:
             center = self.pull_panel.winfo_height() // 2
             self.pull_panel.create_text(width // 2, center - 32, text="等待识别唤取资源",
                                         fill=ACCENT, font=(FONT, 12, "bold"))
             self.pull_panel.create_text(width // 2, center + 16, text="在鸣潮中打开「唤取」，依次查看\n限定角色池、限定武器池和任意常驻池。",
-                                        justify="center", fill=MUTED, font=(FONT, 9))
+                                        justify="center", fill=MUTED, font=self.window_scale.font((FONT, 9)) if self.window_scale else (FONT, 9))
 
     @staticmethod
     def stat_snapshot(echo):
@@ -1388,7 +1415,7 @@ class ScoreWindow:
                 ink = TIER_COLORS[tier_emphasis(row.stat_name, rank)]
                 tier.configure(text=f"{rank}档", fg=color if style == "muted" else ink)
             ink, face = score_ink(style, points, (FONT, 9, "bold"), (FONT, 9))
-            points_label.configure(text=f"{points:.2f}", fg=ink, font=face)
+            points_label.configure(text=f"{points:.2f}", fg=ink, font=self.window_scale.font(face) if self.window_scale else face)
 
 
 def run(template):

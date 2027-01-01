@@ -109,17 +109,17 @@ def score_grade(points, limits=DEFAULT_LIMITS):
     return GRADES[-1]
 
 
-def paint_pull_table(canvas, left, top, width, pulls, *, compact=False):
+def paint_pull_table(canvas, left, top, width, pulls, *, compact=False, scale=1):
     """Draw the same table in the tool window and the game overlay."""
     surface = "#172331"
     border = "#314255"
     muted = "#A5B8CB"
-    label_font = (FONT, -12 if compact else -13)
-    value_font = (FONT, -13 if compact else -15, "bold")
-    total_size = 19 if compact else 26
-    inset = 10 if compact else 15
-    summary_height = 48 if compact else 62
-    row_height = 21 if compact else 34
+    label_font = (FONT, -round((12 if compact else 13) * scale))
+    value_font = (FONT, -round((13 if compact else 15) * scale), "bold")
+    total_size = round((19 if compact else 26) * scale)
+    inset = round((10 if compact else 15) * scale)
+    summary_height = round((48 if compact else 62) * scale)
+    row_height = round((21 if compact else 34) * scale)
     right = left + width
     middle = left + width // 2
     header_y = top + summary_height
@@ -142,8 +142,8 @@ def paint_pull_table(canvas, left, top, width, pulls, *, compact=False):
     ):
         text = "—" if value is None else f"{number(value)} 抽"
         size = min(total_size, total_size * available // measured_font.measure(text))
-        canvas.create_text(x, top + label_y, text=label, anchor="w", fill=muted, font=label_font)
-        canvas.create_text(x, top + value_y, text=text, anchor="w", fill=color,
+        canvas.create_text(x, top + round(label_y * scale), text=label, anchor="w", fill=muted, font=label_font)
+        canvas.create_text(x, top + round(value_y * scale), text=text, anchor="w", fill=color,
                            font=(FONT, -size, "bold"))
 
     columns = (left + inset, left + width * .57, left + width * .835, right - inset)

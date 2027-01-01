@@ -190,17 +190,37 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(window.update_status.get(), "无更新")
             self.assertEqual(window.root.title(), window.base_title)
 
-    def test_stat_table_keeps_seven_rows_when_window_grows(self):
+    def test_bottom_corners_scale_window_and_stat_table_together(self):
+        from types import SimpleNamespace
+
         with score_window() as window:
-            root, table = window.root, window.rows
+            root, table, sizing = window.root, window.rows, window.window_scale
             root.deiconify()
-            last = window.cells[-1][0]
-            for size in ("390x700", "510x950", "390x700"):
-                root.geometry(size)
+            root.geometry("+250+0")
+            root.update()
+            self.assertEqual(root.resizable(), (0, 0))
+            font = window.cells[0][0].cget("font")
+            row_height = window.cells[-1][0].winfo_height()
+            with patch.object(sizing, "work_areas", return_value=[(0, 0, 1920, 1800)]):
+                press = SimpleNamespace(x_root=500, y_root=600)
+                grow = SimpleNamespace(x_root=600, y_root=750)
+                left_edge = root.winfo_x()
+                sizing.start(press, "right")
+                sizing.finish(grow)
                 root.update()
-                self.assertLessEqual(root.winfo_height(), max(root.minsize()[1], root.winfo_reqheight()))
-                self.assertEqual(table.winfo_height(), table.winfo_reqheight())
-                self.assertLessEqual(last.winfo_y() + last.winfo_height(), table.winfo_height())
+                self.assertEqual(root.winfo_x(), left_edge)
+                self.assertGreater(root.winfo_width(), sizing.width)
+                self.assertEqual(root.winfo_height(), round(sizing.height * sizing.factor))
+                self.assertGreater(window.cells[-1][0].winfo_height(), row_height)
+                self.assertNotEqual(window.cells[0][0].cget("font"), font)
+                self.assertFalse(any(widget.winfo_manager() for widget in window.roll_widgets))
+                right_edge = root.winfo_x() + root.winfo_width()
+                sizing.start(press, "left")
+                sizing.finish(SimpleNamespace(x_root=900, y_root=100))
+                root.update()
+                self.assertEqual(root.winfo_x() + root.winfo_width(), right_edge)
+                self.assertEqual((root.winfo_width(), root.winfo_height()), (sizing.width, sizing.height))
+                self.assertEqual(window.cells[-1][0].winfo_height(), row_height)
 
     def test_goals_keep_table_position_across_recognition(self):
         with score_window() as window:
