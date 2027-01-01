@@ -91,6 +91,18 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertFalse(window.update_notice.winfo_manager())
             self.assertEqual(window.root.title(), window.base_title)
 
+    def test_stat_table_keeps_seven_rows_when_window_grows(self):
+        with score_window() as window:
+            root, table = window.root, window.rows
+            root.deiconify()
+            for i in range(7):
+                last = table.insert("", "end", values=(str(i),))
+            for size in ("390x700", "510x950", "390x700"):
+                root.geometry(size)
+                root.update()
+                self.assertEqual(table.winfo_height(), table.winfo_reqheight())
+                self.assertTrue(table.bbox(last))
+
     def test_compact_dashboard_and_settings(self):
         self.path.parent.mkdir()
         self.path.write_text('{"overlay_mode":"极简"}', encoding="utf-8")

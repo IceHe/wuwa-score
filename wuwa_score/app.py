@@ -218,7 +218,7 @@ class ScoreWindow:
             self.rows.column(column, width=width, minwidth=width, stretch=column == "stat",
                              anchor="w" if column == "stat" else "center")
         self.rows.tag_configure("main", foreground=ACCENT)
-        self.rows.grid(row=3, column=0, sticky="nsew")
+        self.rows.grid(row=3, column=0, sticky="new")
         self.pull_panel = tk.Canvas(content, background=BG, width=1, height=1,
                                     highlightthickness=0)
         self.pull_panel.bind("<Configure>", self.draw_pulls)
