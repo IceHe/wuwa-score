@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+AUTO_TEMPLATE = "自动匹配"
 DEFAULT_LIMITS = (45, 42, 40, 35, 30)
 
 

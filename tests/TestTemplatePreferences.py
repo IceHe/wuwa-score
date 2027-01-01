@@ -290,29 +290,44 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             self.assertTrue(window.prefer_gpu.is_set())
 
-    def test_unmatched_echo_uses_last_match_until_a_new_role_is_recognized(self):
-        echo = Echo(3, (), (StatRow("暴击", 10.5, "10.5%"),))
+    def test_automatic_template_shows_confirmed_match_and_reuses_it(self):
+        echo = Echo(3, (), (StatRow("暴击", 10.5, "10.5%"),), anchors=(StatAnchor(.8, .35),))
         with score_window() as window:
+            self.assertEqual(window.selector.get(), "自动匹配")
+            self.assertEqual(window.selector.choices[0], "自动匹配")
             window.echo = echo
             window.render()
-            self.assertEqual(default_template(), window.overlay_template)
+            self.assertEqual(window.selector.get(), "自动匹配")
+            self.assertEqual(window.overlay_template, default_template())
+            self.assertEqual(window.active_template, default_template())
 
-            window.echo = Echo(3, (), (), context_role_id="1308")
+            match = replace(echo, context_role_id="1308")
+            window.echo = replace(match, review="复核中")
             window.render()
-            self.assertEqual("丽贝卡-通用", window.overlay_template)
+            self.assertEqual(window.selector.get(), "自动匹配")
+
+            window.echo = match
+            window.render()
+            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡-通用")
+            window.overlay._paint(1600, 900, match, window.score, window.overlay_template)
+            canvas = window.overlay.canvas
+            labels = [canvas.itemcget(item, "text") for item in canvas.find_all() if canvas.type(item) == "text"]
+            self.assertIn("自动匹配 · 丽贝卡-通用", labels)
 
             window.echo = None
             window.render()
             window.echo = echo
             window.render()
-            self.assertEqual("丽贝卡-通用", window.overlay_template)
+            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡-通用")
             self.assertEqual(calculate_echo_score("丽贝卡-通用", 3, (), echo.sub_rows), window.score)
 
-            window.echo = Echo(3, (), (), equipped_names=("露西",), context_role_id="1308")
+            window.selector.set("守岸人")
+            window.selector._show("守岸人")
+            window.echo = replace(echo, equipped_names=("露西",), context_role_id="1308")
             window.render()
-            window.echo = echo
-            window.render()
-            self.assertEqual("露西-通用", window.overlay_template)
+            self.assertEqual(window.selector.get(), "守岸人")
+            window.selector._cancel(None)
+            self.assertEqual(window.selector.get(), "自动匹配 · 露西-通用")
             self.assertFalse(self.path.exists())
 
     def test_analysis_tracks_current_template_and_pin_across_transitions(self):
@@ -329,7 +344,7 @@ class TestTemplatePreferences(unittest.TestCase):
             view.table.focus(top)
             view.choose(SimpleNamespace(keysym="Return"))
             self.assertEqual(window.manual_template, name)
-            self.assertTrue(window.fixed_template.get())
+            self.assertFalse(window.auto_match)
             view.switch(1)
             self.assertEqual(len(view.table.get_children()), 12)
             window.toggle_pin()
@@ -760,34 +775,34 @@ class TestTemplatePreferences(unittest.TestCase):
                 error.assert_called_once()
             self.assertEqual(window.target, 39.25)
 
-    def test_manual_template_and_automatic_toggle_survive_restart(self):
+    def test_manual_template_and_automatic_choice_survive_restart(self):
         echo = Echo(3, (), (), equipped_names=("露西",))
         with score_window() as window:
             window.echo = echo
             window.render()
-            self.assertFalse(window.fixed_template.get())
-            self.assertEqual(window.selector.get(), window.active_template)
-            window.fixed_template.set(True)
-            window.toggle_fixed_template()
-            self.assertEqual(window.manual_template, window.active_template)
+            self.assertEqual(window.selector.get(), "自动匹配 · 露西-通用")
             window.selector.choose("守岸人-通用")
-            self.assertEqual("🔒 守岸人-通用", window.overlay_template)
+            self.assertEqual(window.selector.get(), "守岸人-通用")
+            self.assertEqual(window.overlay_template, "🔒 守岸人-通用")
 
         with score_window() as window:
-            self.assertEqual("守岸人-通用", window.selector.get())
-            self.assertTrue(window.fixed_template.get())
+            self.assertEqual(window.selector.get(), "守岸人-通用")
             window.echo = echo
             window.render()
-            self.assertEqual("🔒 守岸人-通用", window.overlay_template)
+            self.assertEqual(window.active_template, "守岸人-通用")
+            window.selector._move(1)
+            self.assertEqual(window.selector.suggestions.get(0), "自动匹配")
+            window.selector._highlight(0)
+            window.selector._confirm(None)
+            self.assertEqual(window.selector.get(), "自动匹配 · 露西-通用")
 
         with score_window("丽贝卡-通用") as window:
-            self.assertEqual("丽贝卡-通用", window.selector.get())
-            window.fixed_template.set(False)
-            window.apply_template_preferences()
+            self.assertEqual(window.selector.get(), "自动匹配")
+            self.assertEqual(window.active_template, "丽贝卡-通用")
 
         with score_window() as window:
-            self.assertEqual("守岸人-通用", window.selector.get())
-            self.assertFalse(window.fixed_template.get())
+            self.assertEqual(window.selector.get(), "自动匹配")
+            self.assertEqual(window.active_template, "守岸人-通用")
 
     def test_weight_reload_discards_a_removed_automatic_template(self):
         with score_window() as window:
@@ -797,4 +812,5 @@ class TestTemplatePreferences(unittest.TestCase):
             with (patch.object(app, "reload_templates", return_value=True),
                   patch.object(app, "template_names", return_value=[default_template()])):
                 window.reload_updated_templates("更新角色评分模板")
-            self.assertEqual(default_template(), window.overlay_template)
+            self.assertEqual(window.selector.get(), "自动匹配")
+            self.assertEqual(window.active_template, default_template())

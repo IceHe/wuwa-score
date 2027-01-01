@@ -22,7 +22,7 @@ from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
 from .git_support import find_git
 from .overlay import TIER_COLORS, STAT_COLORS, score_ink, CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
-from .preferences import (DEFAULT_LIMITS, load_template_preferences, parse_target,
+from .preferences import (AUTO_TEMPLATE, DEFAULT_LIMITS, load_template_preferences, parse_target,
                           parse_limits, save_template_preferences)
 from .recognition import Echo
 from .scanner import GpuStatus, scan_live
@@ -113,7 +113,7 @@ class ScoreWindow:
         self.score = None
         choices = template_names()
         switches = dict(topmost=False, overlay_enabled=True, prefer_gpu=True)
-        (self.saved_template, automatic, self.target,
+        (self.saved_template, self.auto_match, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         self.window_position = switches.get("window_position")
         self.position_timer = None
@@ -189,15 +189,10 @@ class ScoreWindow:
             row=0, column=0, padx=(0, 6)
         )
         self.selector = TemplateSelector(
-            controls, choices, self.active_template, self.select_template, on_missing=self.missing_template, font=(FONT, 9),
-            style="Score.TCombobox"
+            controls, (AUTO_TEMPLATE, *choices), self.template_selection, self.select_template,
+            on_missing=self.missing_template, font=(FONT, 9), style="Score.TCombobox",
         )
-        self.selector.grid(row=0, column=1, sticky="ew")
-        self.fixed_template = tk.BooleanVar(value=not automatic)
-        ttk.Checkbutton(
-            controls, style="Score.TCheckbutton", text="固定模板", variable=self.fixed_template,
-            command=self.toggle_fixed_template,
-        ).grid(row=0, column=2, padx=(8, 0))
+        self.selector.grid(row=0, column=1, columnspan=2, sticky="ew")
         self.topmost = tk.BooleanVar(value=switches["topmost"])
         root.attributes("-topmost", self.topmost.get())
         ttk.Checkbutton(
@@ -536,17 +531,12 @@ class ScoreWindow:
         dialog.bind("<Escape>", lambda _: dialog.destroy())
         dialog.grab_set()
 
-    def toggle_fixed_template(self):
-        if self.fixed_template.get():
-            self.select_template(self.active_template)
-        else:
-            self.apply_template_preferences()
-
     def select_template(self, name):
-        self.fixed_template.set(True)
+        self.auto_match = name == AUTO_TEMPLATE
         self.missing_query = ""
         self.template_message.grid_remove()
-        self.manual_template = self.saved_template = name
+        if not self.auto_match:
+            self.manual_template = self.saved_template = name
         self.apply_template_preferences()
 
     def apply_goals(self, event=None):
@@ -604,7 +594,7 @@ class ScoreWindow:
 
     def save_preferences(self):
         try:
-            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, not self.fixed_template.get(),
+            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match,
                                       self.target, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
                                       prefer_gpu=self.gpu_preference, window_position=self.window_position)
@@ -777,7 +767,7 @@ class ScoreWindow:
             self.manual_template = self.saved_template if self.saved_template in choices else None
         if self.last_matched_template not in choices:
             self.last_matched_template = None
-        self.selector.replace_choices(choices, self.manual_template or default_template())
+        self.selector.replace_choices((AUTO_TEMPLATE, *choices), self.template_selection)
         if self.missing_query:
             matches = [name for name in choices if self.missing_query.casefold() in name.casefold()]
             self.template_note.set(f"已找到 {len(matches)} 套匹配模板，请返回主窗口选择。" if matches else
@@ -859,8 +849,18 @@ class ScoreWindow:
         self.root.after(16 if self.quick_polls else 60, self.poll)
 
     @property
+    def template_selection(self):
+        if not self.auto_match:
+            return self.active_template
+        if self.active_template == self.last_matched_template:
+            return f"{AUTO_TEMPLATE} · {self.active_template}"
+        return AUTO_TEMPLATE
+
+    @property
     def overlay_template(self):
-        return ("🔒 " if self.fixed_template.get() else "") + self.active_template
+        if self.auto_match:
+            return self.active_template if self.template_selection == AUTO_TEMPLATE else self.template_selection
+        return "🔒 " + self.active_template
 
     def refresh_overlay(self):
         if not self.overlay_enabled.get() or self.game is None or foreground_game() != self.game:
@@ -949,10 +949,10 @@ class ScoreWindow:
     def render(self):
         self.left_score = self.pinned_score = None
         if self.echo is None:
-            automatic = self.last_matched_template if not self.fixed_template.get() else None
+            automatic = self.last_matched_template if self.auto_match else None
             self.active_template = automatic or self.manual_template or default_template()
         self._render_current()
-        self.selector.display_active(self.active_template)
+        self.selector.display_active(self.template_selection)
         if self.analysis:
             self.analysis.refresh()
 
@@ -1010,11 +1010,10 @@ class ScoreWindow:
             return
 
         echo = self.echo
-        automatic = not self.fixed_template.get()
-        matched = echo.automatic_template if automatic else None
+        matched = echo.automatic_template if self.auto_match else None
         if matched is not None and not echo.review:
             self.last_matched_template = matched
-        automatic_template = (matched or self.last_matched_template) if automatic else None
+        automatic_template = (matched or self.last_matched_template) if self.auto_match else None
         template = automatic_template or self.manual_template or default_template()
         self.active_template = template
         if self.pinned:

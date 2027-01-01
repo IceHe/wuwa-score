@@ -7,7 +7,7 @@ from tkinter import font
 from time import monotonic
 
 from .convene import PULL_COST
-from .preferences import DEFAULT_LIMITS
+from .preferences import AUTO_TEMPLATE, DEFAULT_LIMITS
 from .scoring import format_rare_probability, substat_tier, tier_emphasis
 
 
@@ -410,8 +410,11 @@ class ScoreOverlay:
             self._paint_summary(width, height, [*warning, (f"暂估 · {review}", HIGH_TIER_COLOR), *pinned],
                                 padding, beside_list)
             return
-        name = template
-        summary.append((f"{name}评分", TEMPLATE_COLOR))
+        if template.startswith(f"{AUTO_TEMPLATE} · "):
+            summary.append((template, TEMPLATE_COLOR))
+        else:
+            name = template
+            summary.append((f"{name}评分", TEMPLATE_COLOR))
         self._paint_summary(width, height, summary, padding, beside_list)
 
     def _paint_comparison(self, width, height, echo, score, left_score, template, limits):
