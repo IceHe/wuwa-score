@@ -369,7 +369,7 @@ class ScoreWindow:
             self.available_updates.add(target)
         else:
             self.available_updates.discard(target)
-        self.program_button.configure(text="程序有更新" if "program" in self.available_updates else "更新至最新版")
+        self.program_button.configure(text="程序有更新" if "program" in self.available_updates else "更新软件")
         self.update_button.configure(text="评分模板有更新" if "templates" in self.available_updates else "更新角色评分模板")
         if self.available_updates:
             self.update_notice.configure(text=self.notice_text())
@@ -480,7 +480,7 @@ class ScoreWindow:
 
         self.update_status = tk.StringVar()
         actions = section("版本更新", self.update_status)
-        self.program_button = ttk.Button(actions, text="更新至最新版", style="Score.TButton",
+        self.program_button = ttk.Button(actions, text="更新软件", style="Score.TButton",
                                          command=lambda: self.start_update("program"))
         self.update_button = ttk.Button(actions, text="更新角色评分模板", style="Score.TButton",
                                         command=lambda: self.start_update("templates"))
@@ -710,7 +710,7 @@ class ScoreWindow:
     def start_update(self, target):
         if self.update_job is not None or self.program_updated:
             return
-        title = "更新至最新版" if target == "program" else "更新角色评分模板"
+        title = "更新软件" if target == "program" else "更新角色评分模板"
         install_git = find_git() is None
         if install_git:
             approved = messagebox.askyesno(

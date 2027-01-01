@@ -255,7 +255,7 @@ class TestTemplatePreferences(unittest.TestCase):
                 process = Mock()
                 process.poll.return_value = 0
                 window.restart_button.state(["disabled"])
-                window.update_job = process, BytesIO(b"PROGRAM_UPDATED"), "program", "更新至最新版"
+                window.update_job = process, BytesIO(b"PROGRAM_UPDATED"), "program", "更新软件"
                 window.poll_update()
                 self.assertTrue(window.restart_button.instate(["!disabled"]))
                 dialog = window.root.grab_current()
