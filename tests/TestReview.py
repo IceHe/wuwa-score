@@ -86,6 +86,22 @@ class TestReview(unittest.TestCase):
         result = Review(pending, image).step(image, model)
         self.assertEqual(result.comparison_left.review, "")
 
+    def test_retry_uncertain_on_stable_panel(self):
+        frames = [frame()] * 14
+        queue = SimpleQueue()
+        game = GameWindow(1, (0, 0, 1600, 900))
+        reader = Mock(equipped_names=(), panel_seen=True)
+        reader.read.return_value = example()
+        reader.model.text_recognizer.side_effect = [[], [], [("暴击", .99), ("8.1%", .99)]]
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader), patch(
+                "wuwa_score.scanner.time.monotonic", side_effect=lambda: 20 - len(frames)):
+            scan_live(queue, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(), game))
+        events = [queue.get_nowait() for _ in range(queue.qsize())]
+        states = [event.echo.review for event in events if event.echo]
+        self.assertIn(UNCERTAIN, states)
+        self.assertEqual(states[-1], "")
+        reader.read.assert_called_once()
+
     def test_scanner_publishes_same_value_again_on_confirmation(self):
         frames = [frame()] * 6
         queue = SimpleQueue()

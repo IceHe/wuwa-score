@@ -11,7 +11,7 @@ from pathlib import Path
 from .capture import ClientCapture, GameWindow, capture_game
 from .convene import ConveneReader, Pulls
 from .recognition import Echo
-from .review import CHECKING, Review, provisional, review_status
+from .review import CHECKING, UNCERTAIN, Review, provisional, review_status
 from .timing import timings
 
 PULL_BALANCES = Path(__file__).resolve().parents[1] / "cache" / "convene-balances.json"
@@ -188,6 +188,8 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
     last_game = None
     convene = ConveneReader(PULL_BALANCES)
 
+    retry_review_at = None
+    retried_review = False
     review = None
     started = None
     quick_probes = 0
@@ -372,6 +374,11 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
                             stop.wait(.016 if BURST_ENABLED and changed else CARD_SETTLE_INTERVAL)
                             continue
                     elif pending is None and not missed and not echo_panel_changed(scored_signature, observed):
+                        if (review is None and retry_review_at is not None and not preview and
+                                time.monotonic() >= retry_review_at and review_status(scored.echo) == UNCERTAIN):
+                            retry_review_at = None
+                            retried_review = True
+                            review = Review(provisional(scored.echo), image)
                         if review is not None:
                             tick = timings.start()
                             candidate = review.step(None if preview else image, reader.model)
@@ -392,6 +399,8 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
                                 continue
                             state = review_status(candidate)
                             scored = replace(scored, echo=candidate, status=_status(candidate))
+                            if state == UNCERTAIN and not retried_review:
+                                retry_review_at = time.monotonic() + .6
                             if state != CHECKING:
                                 review = None
                             publish(scored)
@@ -543,6 +552,8 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch):
                         publish(Update(PARTIAL_ECHO, clear=True, game=game, analyzing=True))
                 stop.wait(.04)
                 continue
+        retry_review_at = None
+        retried_review = False
         if review_status(echo) == CHECKING:
             review = Review(echo, image)
         scored = Update(_status(echo), echo, game=game)
