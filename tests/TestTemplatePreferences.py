@@ -464,13 +464,14 @@ class TestTemplatePreferences(unittest.TestCase):
         self.assertIn("冷凝", calculate_echo_score("散华", 3, main, ()).main_warning)
         self.assertFalse(calculate_echo_score("通用", 3, main, ()).main_warning)
 
-    def test_substat_score_saturation_increases_with_points(self):
-        from colorsys import rgb_to_hsv
+    def test_row_scores_go_from_gray_to_red(self):
         from wuwa_score.overlay import score_ink
 
-        colors = [score_ink("useful", points, None, None)[0] for points in (0, 4, 8, 12, 16, 17)]
-        saturations = [rgb_to_hsv(*bytes.fromhex(color[1:]))[1] for color in colors]
-        self.assertTrue(all(a < b for a, b in zip(saturations, saturations[1:])))
+        for style in ("main", "invalid", "core", "useful"):
+            colors = [score_ink(style, points, None, None)[0] for points in (0, 4, 8, 12, 16, 17)]
+            self.assertEqual(colors[0], "#989898")
+            redness = [red - max(green, blue) for red, green, blue in map(lambda c: bytes.fromhex(c[1:]), colors)]
+            self.assertTrue(all(a < b for a, b in zip(redness, redness[1:])))
 
     def test_invalid_main_replaces_advice_and_colors_window_and_overlay(self):
         from wuwa_score.overlay import TIER_COLORS, score_ink
@@ -487,6 +488,8 @@ class TestTemplatePreferences(unittest.TestCase):
                 self.assertIn(warning, window.advice.get())
                 self.assertIsNone(window.roll_key)
                 tags = window.score.row_styles
+                self.assertEqual(window.cells[0][3].cget("text"), "0.00")
+                self.assertEqual(window.cells[0][3].cget("fg"), "#989898")
                 self.assertEqual(window.cells[2][2].cget("text"), "3档")
                 self.assertEqual(window.cells[2][2].cget("fg"), TIER_COLORS[0])
                 self.assertEqual(window.cells[2][3].cget("fg"),

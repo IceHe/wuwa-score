@@ -56,20 +56,16 @@ STAT_COLORS = {
     "main": MAIN_COLOR, "invalid": STOP_COLOR, "muted": "#8996A7",
     "useful": "#98EABB", "core": "#FFDA72",
 }
-SUBSTAT_SCORE_LOW = (137, 150, 167)
-SUBSTAT_SCORE_HIGH = (88, 222, 255)
-SUBSTAT_SCORE_COLOR_MAX = 17.0
+ROW_SCORE_LOW = (152, 152, 152)
+ROW_SCORE_HIGH = (255, 102, 106)
+ROW_SCORE_COLOR_MAX = 17.0
 
 
 def score_ink(style, points, bold, regular):
-    if style in ("main", "invalid"):
-        return STAT_COLORS[style], bold
-    if style == "muted" or points <= 0:
-        return STAT_COLORS["muted"], regular
-    intensity = min(points / SUBSTAT_SCORE_COLOR_MAX, 1)
+    intensity = min(max(points, 0) / ROW_SCORE_COLOR_MAX, 1)
     color = "#" + "".join(f"{round(low + (high - low) * intensity):02X}"
-                          for low, high in zip(SUBSTAT_SCORE_LOW, SUBSTAT_SCORE_HIGH))
-    return color, bold if style == "core" else regular
+                          for low, high in zip(ROW_SCORE_LOW, ROW_SCORE_HIGH))
+    return color, bold if points > 0 and style in ("main", "invalid", "core") else regular
 
 
 GAIN_SECONDS = 1.6
