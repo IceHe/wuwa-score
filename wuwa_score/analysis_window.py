@@ -168,7 +168,7 @@ class AnalysisWindow:
             self.table.configure(columns=())
             self.note.set("")
             return
-        self.title.set(f"{app.echo.cost} COST  ·  {app.score.current_score:.2f} 分  ·  {app.applied_template_label}")
+        self.title.set(f"{app.echo.cost} COST  ·  {app.score.current_score:.2f} 分  ·  {app.active_template}")
         (self.ranking, self.forecast, self.compare)[self.index]()
         self.table.yview_moveto(0)
 

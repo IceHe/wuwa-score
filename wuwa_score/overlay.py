@@ -416,7 +416,7 @@ class ScoreOverlay:
             self._paint_summary(width, height, [*warning, (f"暂估 · {review}", HIGH_TIER_COLOR), *pinned],
                                 padding, beside_list)
             return
-        name = template.removesuffix("（用户指定）").removesuffix("（自动匹配）").removesuffix("（沿用上次）")
+        name = template
         summary.append((f"{name}评分", TEMPLATE_COLOR))
         self._paint_summary(width, height, summary, padding, beside_list)
 
@@ -438,7 +438,7 @@ class ScoreOverlay:
                                     fill=background, width=0)
             canvas.create_text(x, y, text=text, fill=color, font=face)
 
-        caption = template.removesuffix("（自动匹配）").removesuffix("（用户指定）")
+        caption = template
         center = (left_edge + right_edge) // 2
         if score is None:
             badge(center, header_y, caption, MAIN_COLOR, self.text_font, 6)

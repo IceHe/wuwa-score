@@ -213,24 +213,24 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             window.echo = echo
             window.render()
-            self.assertEqual(default_template(), window.applied_template_label)
+            self.assertEqual(default_template(), window.overlay_template)
 
             window.echo = Echo(3, (), (), context_role_id="1308")
             window.render()
-            self.assertEqual("丽贝卡-通用（自动匹配）", window.applied_template_label)
+            self.assertEqual("丽贝卡-通用", window.overlay_template)
 
             window.echo = None
             window.render()
             window.echo = echo
             window.render()
-            self.assertEqual("丽贝卡-通用（沿用上次）", window.applied_template_label)
+            self.assertEqual("丽贝卡-通用", window.overlay_template)
             self.assertEqual(calculate_echo_score("丽贝卡-通用", 3, (), echo.sub_rows), window.score)
 
             window.echo = Echo(3, (), (), equipped_names=("露西",), context_role_id="1308")
             window.render()
             window.echo = echo
             window.render()
-            self.assertEqual("露西-通用（沿用上次）", window.applied_template_label)
+            self.assertEqual("露西-通用", window.overlay_template)
             self.assertFalse(self.path.exists())
 
     def test_analysis_tracks_current_template_and_pin_across_transitions(self):
@@ -395,26 +395,26 @@ class TestTemplatePreferences(unittest.TestCase):
                         potential_score=45.47, potential_score_probability=.000001, target_probability=.0102)
         with score_window() as window:
             overlay = window.overlay
-            for suffix in ("（用户指定）", "（自动匹配）", "（沿用上次）"):
-                overlay._paint(1600, 900, echo, score, "安娜-通用" + suffix,
+            for prefix in ("🔒 ", ""):
+                overlay._paint(1600, 900, echo, score, prefix + "安娜-通用",
                                roll_hint="下条若出暴击 · 平均 +9.68 分 · 达标率 3.07%")
                 canvas = overlay.canvas
                 lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")
                          for i in canvas.find_all() if canvas.type(i) == "text"}
                 self.assertNotEqual(lines["理论最高分 45.47  概率 < 0.001%"], str(overlay.text_font))
-                self.assertNotEqual(lines["安娜-通用评分"], str(overlay.text_font))
+                self.assertNotEqual(lines[prefix + "安娜-通用评分"], str(overlay.text_font))
                 self.assertEqual(list(lines)[1], score.advice)
                 self.assertIn("≥ 35 分 · 达标率 1.02%", lines)
                 self.assertIn("下条最好暴击 · 平均 +9.68 分", lines)
                 self.assertNotIn("3.07%", "".join(lines))
-                self.assertIn("安娜-通用评分", lines)
+                self.assertIn(prefix + "安娜-通用评分", lines)
 
     def test_enhancement_summary_stays_between_stats_and_inventory(self):
         echo = Echo(3, (StatRow("导电伤害加成", 6, ""), StatRow("攻击", 20, "")), (),
                     anchors=(StatAnchor(.13, .25), StatAnchor(.13, .29)))
         result = calculate_echo_score(default_template(), 3, echo.main_rows, (), target=35)
         score = replace(result, potential_score=49.97, potential_score_probability=.000001)
-        template = "雷主-通用（1309）（沿用上次）"
+        template = "雷主-通用（1309）"
         with score_window() as window:
             overlay = window.overlay
             canvas = overlay.canvas
@@ -647,7 +647,7 @@ class TestTemplatePreferences(unittest.TestCase):
                         potential_score=6.88, potential_score_probability=1)
         with score_window() as window:
             overlay = window.overlay
-            overlay._paint(1600, 900, echo, score, "安娜-通用（沿用上次）")
+            overlay._paint(1600, 900, echo, score, "安娜-通用")
             lines = [i for i in overlay.canvas.find_all() if overlay.canvas.type(i) == "text"]
             merged = [i for i in lines if "理论最高" in overlay.canvas.itemcget(i, "text")]
             self.assertEqual(len(merged), 1)
@@ -689,14 +689,14 @@ class TestTemplatePreferences(unittest.TestCase):
             window.toggle_fixed_template()
             self.assertEqual(window.manual_template, window.active_template)
             window.selector.choose("守岸人-通用")
-            self.assertEqual("守岸人-通用（用户指定）", window.applied_template_label)
+            self.assertEqual("🔒 守岸人-通用", window.overlay_template)
 
         with score_window() as window:
             self.assertEqual("守岸人-通用", window.selector.get())
             self.assertTrue(window.fixed_template.get())
             window.echo = echo
             window.render()
-            self.assertEqual("守岸人-通用（用户指定）", window.applied_template_label)
+            self.assertEqual("🔒 守岸人-通用", window.overlay_template)
 
         with score_window("丽贝卡-通用") as window:
             self.assertEqual("丽贝卡-通用", window.selector.get())
@@ -715,4 +715,4 @@ class TestTemplatePreferences(unittest.TestCase):
             with (patch.object(app, "reload_templates", return_value=True),
                   patch.object(app, "template_names", return_value=[default_template()])):
                 window.reload_updated_templates("更新角色评分模板")
-            self.assertEqual(default_template(), window.applied_template_label)
+            self.assertEqual(default_template(), window.overlay_template)

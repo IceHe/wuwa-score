@@ -25,7 +25,7 @@ from .preferences import (DEFAULT_LIMITS, MODES, load_template_preferences, pars
 from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
-    calculate_echo_score, default_template, format_probability, format_target_probability, format_template_label,
+    calculate_echo_score, default_template, format_probability, format_target_probability,
     next_roll_hint, preview_score, reload_templates, substat_tier, tier_emphasis, template_names,
 )
 from .template_selector import TemplateSelector
@@ -75,7 +75,6 @@ class ScoreWindow:
         self.manual_template = manual_template if manual_template in choices else None
         self.last_matched_template = None
         self.active_template = self.manual_template or default_template()
-        self.applied_template_label = self.active_template
         self.update_job = None
         self.program_updated = False
         self.restarting = False
@@ -139,7 +138,7 @@ class ScoreWindow:
             row=0, column=0, padx=(0, 6)
         )
         self.selector = TemplateSelector(
-            controls, choices, self.applied_template_label, self.select_template, on_missing=self.missing_template, font=(FONT, 9),
+            controls, choices, self.active_template, self.select_template, on_missing=self.missing_template, font=(FONT, 9),
             style="Score.TCombobox"
         )
         self.selector.grid(row=0, column=1, sticky="ew")
@@ -774,6 +773,10 @@ class ScoreWindow:
             self.quick_polls -= 1
         self.root.after(16 if self.quick_polls else 60, self.poll)
 
+    @property
+    def overlay_template(self):
+        return ("🔒 " if self.fixed_template.get() else "") + self.active_template
+
     def refresh_overlay(self):
         if not self.overlay_enabled.get() or self.game is None or foreground_game() != self.game:
             self.overlay.hide()
@@ -782,13 +785,13 @@ class ScoreWindow:
         elif self.analyzing and self.pending_left:
             left = self.pending_left
             # A missing candidate has no right-side geometry. Only the left badge is painted.
-            self.overlay.show(self.game, left, None, self.active_template,
+            self.overlay.show(self.game, left, None, self.overlay_template,
                               mode=self.overlay_mode.get(), limits=self.limits,
                               left_score=preview_score(self.active_template, left))
         elif self.analyzing:
             self.overlay.show(self.game, status=self.status.get())
         elif self.score is not None:
-            self.overlay.show(self.game, self.echo, self.score, self.applied_template_label,
+            self.overlay.show(self.game, self.echo, self.score, self.overlay_template,
                               mode=self.overlay_mode.get(), limits=self.limits, left_score=self.left_score,
                               pinned_score=self.pinned_score, roll_hint=self.roll_hint.get())
         else:
@@ -901,11 +904,6 @@ class ScoreWindow:
         self.active_template = template
         if self.pinned:
             self.pinned_score = self.score_panel(template, self.pinned, preview=bool(echo.review))
-        self.applied_template_label = format_template_label(
-            template, automatic=matched is not None,
-            reused=automatic_template is not None and matched is None,
-            user_specified=self.manual_template is not None or not automatic,
-        )
         score = self.score_panel(template, echo)
         left = echo.comparison_left
         self.left_score = self.score_panel(template, left, preview=True) if left else None
