@@ -304,7 +304,7 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             self.assertTrue(window.prefer_gpu.is_set())
 
-    def test_automatic_template_shows_confirmed_match_and_reuses_it(self):
+    def test_automatic_template_shows_confirmed_match_and_falls_back_to_generic(self):
         echo = Echo(3, (), (StatRow("暴击", 10.5, "10.5%"),), anchors=(StatAnchor(.8, .35),))
         with score_window() as window:
             self.assertEqual(window.selector.get(), "自动匹配")
@@ -332,8 +332,9 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             window.echo = echo
             window.render()
-            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡-通用")
-            self.assertEqual(calculate_echo_score("丽贝卡-通用", 3, (), echo.sub_rows), window.score)
+            self.assertEqual(window.selector.get(), "自动匹配")
+            self.assertEqual(window.overlay_template, default_template())
+            self.assertEqual(calculate_echo_score(default_template(), 3, (), echo.sub_rows), window.score)
 
             window.selector.set("守岸人")
             window.selector._show("守岸人")
@@ -354,7 +355,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.echo = echo
             window.remember_echo(echo)
             window.render()
-            self.assertEqual(window.active_template, "丽贝卡-通用")
+            self.assertEqual(window.active_template, default_template())
 
             future = Future()
             future.set_result(("熔光熊", "衔梦照世之心"))
@@ -364,7 +365,6 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(window.overlay_template, "临时评分模板 · 心-通用")
             self.assertEqual(window.score, calculate_echo_score("心-通用", 3, echo.main_rows, ()))
             self.assertEqual(window.roll_key[0], "心-通用")
-            self.assertEqual(window.last_matched_template, "丽贝卡-通用")
             self.assertFalse(self.path.exists())
 
             enriched = window.echo
@@ -905,14 +905,17 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(window.selector.get(), "自动匹配 · 露西-通用")
 
         with score_window("丽贝卡-通用") as window:
-            self.assertEqual(window.selector.get(), "自动匹配")
+            self.assertEqual(window.selector.get(), "丽贝卡-通用")
             self.assertEqual(window.active_template, "丽贝卡-通用")
+            window.save_preferences()
 
         with score_window() as window:
+            window.echo = Echo(3, (), (), set_name="未知套装")
+            window.render()
             self.assertEqual(window.selector.get(), "自动匹配")
-            self.assertEqual(window.active_template, "守岸人-通用")
+            self.assertEqual(window.active_template, default_template())
 
-    def test_weight_reload_discards_a_removed_automatic_template(self):
+    def test_weight_reload_keeps_generic_fallback_available(self):
         with score_window() as window:
             window.echo = Echo(3, (), (), equipped_names=("露西",))
             window.render()

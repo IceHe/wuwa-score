@@ -113,15 +113,17 @@ class ScoreWindow:
         self.score = None
         choices = template_names()
         switches = dict(topmost=True, overlay_enabled=True, overlay_advice_reason=False, prefer_gpu=True)
-        (self.saved_template, self.auto_match, self.target,
+        (self.saved_template, self.saved_auto_match, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
         self.window_position = switches.get("window_position")
         self.position_timer = None
         self.saved_template = find_template_name(self.saved_template) or self.saved_template
-        self.manual_template = find_template_name(template or self.saved_template)
-        self.last_matched_template = None
+        startup_template = find_template_name(template)
+        self.auto_match = self.saved_auto_match and startup_template is None
+        self.manual_template = startup_template or find_template_name(self.saved_template)
+        self.role_matched_template = None
         self.set_matched_template = None
-        self.active_template = self.manual_template or default_template()
+        self.active_template = default_template() if self.auto_match else self.manual_template or default_template()
         self.update_job = None
         self.program_updated = False
         self.restarting = False
@@ -551,7 +553,7 @@ class ScoreWindow:
         dialog.grab_set()
 
     def select_template(self, name):
-        self.auto_match = name == AUTO_TEMPLATE
+        self.auto_match = self.saved_auto_match = name == AUTO_TEMPLATE
         self.missing_query = ""
         self.template_message.grid_remove()
         if not self.auto_match:
@@ -613,7 +615,7 @@ class ScoreWindow:
 
     def save_preferences(self):
         try:
-            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.auto_match,
+            save_template_preferences(TEMPLATE_PREFERENCES, self.saved_template, self.saved_auto_match,
                                       self.target, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
                                       overlay_advice_reason=self.overlay_advice_reason.get(),
@@ -785,8 +787,6 @@ class ScoreWindow:
         choices = template_names()
         if self.manual_template not in choices:
             self.manual_template = find_template_name(self.manual_template) or find_template_name(self.saved_template)
-        if self.last_matched_template not in choices:
-            self.last_matched_template = None
         self.selector.replace_choices((AUTO_TEMPLATE, *choices), self.template_selection)
         if self.missing_query:
             matches = [name for name in choices if self.missing_query.casefold() in name.casefold()]
@@ -874,8 +874,8 @@ class ScoreWindow:
             return self.active_template
         if self.set_matched_template:
             return f"临时评分模板 · {self.set_matched_template}"
-        if self.active_template == self.last_matched_template:
-            return f"{AUTO_TEMPLATE} · {self.active_template}"
+        if self.role_matched_template:
+            return f"{AUTO_TEMPLATE} · {self.role_matched_template}"
         return AUTO_TEMPLATE
 
     @property
@@ -974,10 +974,9 @@ class ScoreWindow:
 
     def render(self):
         self.left_score = self.pinned_score = None
-        self.set_matched_template = None
+        self.role_matched_template = self.set_matched_template = None
         if self.echo is None:
-            automatic = self.last_matched_template if self.auto_match else None
-            self.active_template = automatic or self.manual_template or default_template()
+            self.active_template = default_template() if self.auto_match else self.manual_template or default_template()
         self._render_current()
         self.selector.display_active(self.template_selection)
         if self.analysis:
@@ -1049,14 +1048,15 @@ class ScoreWindow:
             return
 
         echo = self.echo
-        matched = echo.automatic_template if self.auto_match else None
-        if matched is not None and not echo.review:
-            self.last_matched_template = matched
-        if self.auto_match and not (matched or echo.review):
-            self.set_matched_template = template_for_echo_set(echo)
-        automatic_template = (matched or self.set_matched_template or self.last_matched_template
-                              if self.auto_match else None)
-        template = automatic_template or self.manual_template or default_template()
+        if self.auto_match:
+            matched = echo.automatic_template
+            if not echo.review:
+                self.role_matched_template = matched
+                if not matched:
+                    self.set_matched_template = template_for_echo_set(echo)
+            template = matched or self.set_matched_template or default_template()
+        else:
+            template = self.manual_template or default_template()
         self.active_template = template
         if self.pinned:
             self.pinned_score = self.score_panel(template, self.pinned, preview=bool(echo.review))

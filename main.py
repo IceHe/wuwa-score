@@ -90,7 +90,7 @@ def score_image(path, template, *, target=40, json_output=False):
 def main():
     parser = argparse.ArgumentParser(description="鸣潮声骸实时评分")
     parser.add_argument("--image", type=Path, metavar="PATH", help="评估本地游戏截图并输出到终端")
-    parser.add_argument("--template", metavar="NAME", help="实时评分的备用模板，或截图评分的指定模板")
+    parser.add_argument("--template", metavar="NAME", help="为实时评分或截图评分指定模板")
     parser.add_argument("--json", action="store_true", help="输出截图分析 JSON，包含排行、调谐预测和双栏分差")
     parser.add_argument("--target", type=float, help="截图目标分（默认 40）")
     args = parser.parse_args()
