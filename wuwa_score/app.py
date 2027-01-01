@@ -563,13 +563,14 @@ class ScoreWindow:
         self.template_message.grid_remove()
         credits = tk.Frame(self.about, background=BG)
         credits.pack(fill="x", padx=8, pady=(8, 0))
-        tk.Label(credits, text="作者", bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
-        ttk.Button(credits, text="IceHe何瀚清", style="Score.Link.TButton", cursor="hand2",
-                   command=lambda: webbrowser.open_new_tab(AUTHOR_URL)).pack(side="left")
-        ttk.Button(
-            credits, text="项目主页 ↗", style="Score.Link.TButton", cursor="hand2",
-            command=lambda: webbrowser.open_new_tab(PROJECT_URL),
-        ).pack(side="right")
+        for row, (label, text, url) in enumerate((
+            ("作者", "IceHe何瀚清", AUTHOR_URL),
+            ("工具主页", "鸣潮数据实验室 ↗", PROJECT_URL),
+        )):
+            tk.Label(credits, text=label, bg=BG, fg=MUTED, font=(FONT, 9)).grid(
+                row=row, column=0, sticky="w", padx=(0, 8), pady=3)
+            ttk.Button(credits, text=text, style="Score.Link.TButton", cursor="hand2",
+                       command=lambda link=url: webbrowser.open_new_tab(link)).grid(row=row, column=1, sticky="w")
 
     @staticmethod
     def score_card(parent, column, label, color, detail_label, detail_value):
