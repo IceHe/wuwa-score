@@ -572,7 +572,7 @@ class ScoreWindow:
 
     @staticmethod
     def score_card(parent, column, label, color, detail_label, detail_value):
-        card = tk.Frame(parent, background=PANEL, padx=8, pady=3)
+        card = tk.Frame(parent, background=PANEL, padx=10, pady=10)
         card.grid(row=0, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
         card.columnconfigure(1, weight=1)
         title = tk.Label(card, text=label, bg=PANEL, fg=MUTED, font=(FONT, 9))
