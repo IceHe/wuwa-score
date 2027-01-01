@@ -26,7 +26,7 @@ class TestComparison(unittest.TestCase):
         face.return_value.cget.return_value = -17
         overlay = ScoreOverlay.__new__(ScoreOverlay)
         overlay.canvas = Mock()
-        overlay._paint(1600, 900, Mock(sub_rows=(), anchors=()), Mock(current_score=33.22),
+        overlay._paint(1600, 900, Mock(sub_rows=(), anchors=()), Mock(current_score=33.22, main_warning=""),
                        "模板", mode="极简", pinned_score=Mock(current_score=35))
         labels = [call.kwargs["text"] for call in overlay.canvas.create_text.call_args_list]
         self.assertIn("较固定 -1.78 分", labels)
@@ -122,6 +122,10 @@ class TestComparison(unittest.TestCase):
         overlay.canvas = Mock()
         scores = Mock(current_score=30.97, row_scores=(4, 1, 2, 8.10))
         other = Mock(current_score=34.58, row_scores=(4, 1, 9.64, 0))
+
+        for result in (scores, other):
+            result.main_warning = ""
+            result.row_styles = ("main", "main", "core", "muted")
 
         def render(mode, candidate=scores):
             overlay.canvas.reset_mock()

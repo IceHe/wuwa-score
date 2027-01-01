@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_REPOSITORY = "https://cnb.cool/loping151/XutheringWavesUID-Resources.git"
 RESOURCE_PATH = "XutheringWavesUID/resource/map/character"
 SNAPSHOT = ROOT / "wuwa_score" / "templates.json"
-SPARSE_PATTERNS = f"/{RESOURCE_PATH}/*/calc*.json\n/{RESOURCE_PATH}/*/condition.json\n"
+DETAIL_PATH = "XutheringWavesUID/resource/map/detail_json/char"
+ELEMENTS = {1: "冷凝", 2: "热熔", 3: "导电", 4: "气动", 5: "衍射", 6: "湮灭"}
+SPARSE_PATTERNS = f"/{RESOURCE_PATH}/*/calc*.json\n/{RESOURCE_PATH}/*/condition.json\n/{DETAIL_PATH}/*.json\n"
 
 
 def git(repo, *args, input_text=None):
@@ -122,6 +124,12 @@ def read_resources(repo):
     for character, variants in templates.items():
         if "default" not in variants:
             raise ValueError(f"Missing calc.json for {character}")
+        detail = repo / DETAIL_PATH / f"{character}.json"
+        if detail.is_file():
+            attribute = json.loads(detail.read_text(encoding="utf-8-sig")).get("attributeId")
+            if attribute in ELEMENTS:
+                for template in variants.values():
+                    template["element"] = ELEMENTS[attribute]
     templates = {
         character: dict(sorted(variants.items()))
         for character, variants in sorted(templates.items())

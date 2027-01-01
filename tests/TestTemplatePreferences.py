@@ -442,12 +442,59 @@ class TestTemplatePreferences(unittest.TestCase):
                             self.assertIn("理论最高分 49.97  概率 < 0.001%",
                                           [canvas.itemcget(i, "text") for i in texts])
 
+    def test_template_stat_priorities_and_element(self):
+        rows = tuple(StatRow(name, 10, "") for name in ("暴击", "暴击伤害", "攻击%", "生命%", "防御%"))
+        for template, priority in (("散华", 2), ("卡提希娅", 3), ("渊武", 4)):
+            main = (StatRow(rows[priority].stat_name, 18, ""), StatRow("生命", 2280, ""))
+            result = calculate_echo_score(template, 1, main, rows)
+            self.assertFalse(result.main_warning)
+            self.assertEqual(result.row_styles[:4], ("main", "main", "core", "core"))
+            self.assertEqual(result.row_styles[2 + priority], "core")
+        self.assertEqual(calculate_echo_score("白芷", 1, (), rows).row_styles,
+                         ("muted", "muted", "muted", "core", "muted"))
+        main = (StatRow("衍射伤害加成", 30, ""), StatRow("攻击", 100, ""))
+        self.assertFalse(calculate_echo_score("今汐", 3, main, ()).main_warning)
+        self.assertIn("冷凝", calculate_echo_score("散华", 3, main, ()).main_warning)
+        self.assertFalse(calculate_echo_score("通用", 3, main, ()).main_warning)
+
+    def test_invalid_main_replaces_advice_and_colors_window_and_overlay(self):
+        from wuwa_score.overlay import STAT_COLORS
+        main = (StatRow("防御%", 22.8, ""), StatRow("生命", 2280, ""))
+        rows = tuple(StatRow(name, value, "") for name, value in
+                     (("暴击", 7.5), ("生命%", 7.9), ("攻击", 40), ("暴击伤害", 15), ("攻击%", 7.9)))
+        anchors = tuple(StatAnchor(.8, .24 + i * .04) for i in range(7))
+        with score_window("散华-主/副c") as window:
+            for review, count in (("复核中", 3), ("", 3), ("", 5)):
+                window.echo = Echo(1, main, rows[:count], anchors=anchors[:2+count], review=review)
+                window.render()
+                warning = "主词条疑似无效" if review else "主词条无效"
+                self.assertIn(warning, window.advice.get())
+                self.assertIsNone(window.roll_key)
+                tags = [window.rows.item(i, "tags")[0] for i in window.rows.get_children()]
+                self.assertEqual(tags[:5], ["invalid", "main", "core", "muted", "useful"])
+                for mode in app.MODES:
+                    window.overlay._paint(1600, 900, window.echo, window.score, "模板", mode=mode,
+                                          roll_hint="下条若出暴击", gain="" if review else "本次 +1 分")
+                    canvas = window.overlay.canvas
+                    lines = [(canvas.itemcget(i, "text"), canvas.itemcget(i, "fill"))
+                             for i in canvas.find_all() if canvas.type(i) == "text"]
+                    self.assertTrue(any(warning in line for line, _ in lines))
+                    self.assertFalse(any("建议继续" in line or "下条最好" in line for line, _ in lines))
+                    if not review:
+                        self.assertIn("本次 +1 分", dict(lines))
+                    if mode == "详细":
+                        for points, tag in zip(window.score.row_scores, tags):
+                            self.assertIn((f"{points:.2f}", STAT_COLORS[tag]), lines)
+            window.manual_template = "渊武-通用"
+            window.render()
+            self.assertNotIn("无效", window.advice.get())
+
     def test_tuning_gain_replaces_prediction_once_for_new_confirmed_rows(self):
         from wuwa_score.capture import GameWindow
         from wuwa_score.recognition import TextBox
         game = GameWindow(1, (0, 0, 1600, 900))
         title = TextBox("隐迹铁影", .11, .13, .18, .04)
-        main = (StatRow("导电伤害加成", 6, ""), StatRow("攻击", 20, ""))
+        main = (StatRow("热熔伤害加成", 6, ""), StatRow("攻击", 20, ""))
         rows = (StatRow("暴击伤害", 12.6, ""), StatRow("共鸣效率", 10.8, ""))
         anchors = tuple(StatAnchor(.13, .253 + i * .04) for i in range(4))
         with score_window() as window, patch("wuwa_score.overlay.monotonic", return_value=0) as now:

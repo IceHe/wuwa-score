@@ -113,6 +113,8 @@ class EchoScoreResult:
     expected_score: float
     advice: str
     threshold_percent: float = 0.0
+    row_styles: tuple[str, ...] = ()
+    main_warning: str = ""
 
 
 def _build_template_options(templates):
@@ -262,6 +264,32 @@ def _entry_weight(index, name, cost, template):
         skill_weights = template.get("skill_weight", [0.0, 0.0, 0.0, 0.0])
         return generic_weight * float(skill_weights[SKILL_WEIGHT_INDEX[name]])
     return float(sub_weights.get(name, 0.0))
+
+
+def _stat_hints(template, cost, main_rows, sub_rows):
+    # The second main stat is fixed by COST, even when it earns no points.
+    styles = ["main"] * len(main_rows)
+    warning = ""
+    if main_rows:
+        name = main_rows[0].stat_name
+        element = template.get("element")
+        if element and name.removesuffix("伤害加成") in ELEMENT_NAMES and name != element + "伤害加成":
+            warning = f"主词条无效 · 角色为{element}"
+        elif name in MAX_MAINSTAT_VALUES[int(cost)][0] and not _entry_weight(0, name, cost, template):
+            warning = f"主词条无效 · {name}"
+        if warning:
+            styles[0] = "invalid"
+
+    if sub_rows:
+        # Compare full rolls, since raw weights use different units for flat and % stats.
+        maxima = sorted((value * _entry_weight(2, name, cost, template)
+                         for name, value in MAX_SUBSTAT_VALUES.items()), reverse=True)
+        cutoff = maxima[2]
+        for row in sub_rows:
+            weight = _entry_weight(2, row.stat_name, cost, template)
+            maximum = weight * MAX_SUBSTAT_VALUES.get(row.stat_name, 0)
+            styles.append("muted" if weight == 0 else "core" if maximum >= cutoff else "useful")
+    return tuple(styles), warning
 
 
 def _truncate_2(value):
@@ -425,14 +453,18 @@ def _score_rows(template, cost, main_rows, sub_rows):
 class ScorePreview:
     current_score: float
     row_scores: tuple[float, ...]
+    row_styles: tuple[str, ...]
+    main_warning: str
 
 
 def preview_score(template_name, echo):
     """Never calculate a forecast for a provisional set of stats."""
-    result = _score_rows(_selected_template(template_name), echo.cost, echo.main_rows, echo.sub_rows)
+    template = _selected_template(template_name)
+    result = _score_rows(template, echo.cost, echo.main_rows, echo.sub_rows)
     if result is None:
         return None
-    return ScorePreview(round(sum(result[0]), 2), result[0])
+    return ScorePreview(round(sum(result[0]), 2), result[0],
+                        *_stat_hints(template, echo.cost, echo.main_rows, echo.sub_rows))
 
 
 def current_points(template_name, echo):
@@ -545,7 +577,8 @@ def next_roll_hint(template_name, echo, score):
 
 def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40, threshold=None):
     """Score OCR rows using XW-UID's per-entry truncation and 50-point scale."""
-    result = _score_rows(_selected_template(template_name), cost, main_rows, sub_rows)
+    template = _selected_template(template_name)
+    result = _score_rows(template, cost, main_rows, sub_rows)
     if result is None:
         return None
     row_scores, score_substat = result
@@ -565,8 +598,11 @@ def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40,
         candidates, remaining_slots, score_substat, current, target, threshold,
         sum(row_scores[:len(main_rows)]),
     )
+    styles, warning = _stat_hints(template, cost, main_rows, sub_rows)
     return EchoScoreResult(
-        target=target, threshold_percent=cutoff, target_probability=chance, expected_score=expected, advice=advice,
+        row_styles=styles, main_warning=warning,
+        target=target, threshold_percent=cutoff, target_probability=chance, expected_score=expected,
+        advice=warning or advice,
         cost=cost,
         row_scores=row_scores,
         current_score=current,

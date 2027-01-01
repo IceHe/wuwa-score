@@ -46,6 +46,10 @@ CAUTION_COLOR = "#FFD187"
 STOP_COLOR = "#FF8282"
 POTENTIAL_COLOR = "#B4C3D4"
 TEMPLATE_COLOR = "#98ACBF"
+STAT_COLORS = {
+    "main": MAIN_COLOR, "invalid": STOP_COLOR, "muted": "#8996A7",
+    "useful": "#98EABB", "core": "#FFDA72",
+}
 GAIN_SECONDS = 1.6
 FONT = "Microsoft YaHei UI"
 
@@ -62,6 +66,8 @@ def difference(current, reference):
 
 
 def advice_color(score):
+    if score.main_warning:
+        return STOP_COLOR
     if score.current_score >= score.target:
         return CONTINUE_COLOR
     chance = score.target_probability * 100
@@ -311,13 +317,18 @@ class ScoreOverlay:
             delta = difference(score.current_score, pinned_score.current_score)
             color = "#65ED96" if delta.startswith("+") else "#FF7272" if delta.startswith("-") else WHITE
             pinned.append((f"较固定 {delta} 分", color))
+        warning = []
+        if score.main_warning:
+            warning = [("主词条疑似无效", CAUTION_COLOR) if review else (score.main_warning, STOP_COLOR)]
         if echo.comparison_pending is True:
-            self._paint_summary(width, height, [(current, grade_color), ("左侧暂未识别", WHITE)],
+            self._paint_summary(width, height, [*warning, (current, grade_color), ("左侧暂未识别", WHITE)],
                                 padding, beside_list)
             return
         done = not review and len(echo.sub_rows) == 5
-        summary = []
-        if not review and mode != "极简":
+        summary = list(warning)
+        if warning and gain and not review:
+            summary.append((gain, HIGH_TIER_COLOR))
+        if not review and mode != "极简" and not warning:
             if done:
                 crit = "双暴" if score.double_crit_probability == 1 else "无双暴"
                 summary.append((f"{current} · {crit}", grade_color))
@@ -339,7 +350,9 @@ class ScoreOverlay:
         if mode != "详细":
             if not done and {"暴击", "暴击伤害"} <= {row.stat_name for row in echo.sub_rows}:
                 current += " · 双暴"
-            if not done or mode == "极简":
+            if warning:
+                summary.append((current, grade_color))
+            elif not done or mode == "极简":
                 summary.insert(1 if mode == "标准" and not review else 0, (current, grade_color))
             self._paint_summary(width, height, summary, padding, beside_list)
             return
@@ -371,15 +384,17 @@ class ScoreOverlay:
             self.canvas.create_rectangle(badge_right - row_width, y - badge_half,
                                          badge_right, y + badge_half, fill=BACKGROUND, width=0)
             self.canvas.create_text(badge_right - padding, y, text=f"{points:.2f}",
-                                    anchor="e", fill=MAIN_COLOR if main else WHITE, font=self.text_font)
+                                    anchor="e", fill=STAT_COLORS[score.row_styles[index]], font=self.text_font)
             if tier:
                 rank, total = tier
                 color = HIGH_TIER_COLOR if rank == total else LOW_TIER_COLOR if rank == 1 else TIER_COLOR
+                if score.row_styles[index] == "muted":
+                    color = STAT_COLORS["muted"]
                 self.canvas.create_text(badge_right - badge_width + padding, y, text=f"{rank}档",
                                         anchor="w", fill=color, font=self.text_font)
 
         if review:
-            self._paint_summary(width, height, [(f"暂估 · {review}", HIGH_TIER_COLOR), *pinned],
+            self._paint_summary(width, height, [*warning, (f"暂估 · {review}", HIGH_TIER_COLOR), *pinned],
                                 padding, beside_list)
             return
         name = template.removesuffix("（用户指定）").removesuffix("（自动匹配）").removesuffix("（沿用上次）")
@@ -426,9 +441,12 @@ class ScoreOverlay:
             total = f"{result.current_score:.2f} 分 · {grade}"
             x = edge + direction * (round(layout * .017) - self.text_font.measure(total) // 2)
             badge(x, header_y, total, color, self.text_font, 5)
-            if item.review:
+            if item.review or result.main_warning:
+                notice = item.review or "主词条无效"
+                if item.review and result.main_warning:
+                    notice = "主词条疑似无效"
                 badge(x, header_y - self.text_font.metrics("linespace") - 5,
-                      item.review, HIGH_TIER_COLOR, self.text_font, 4)
+                      notice, HIGH_TIER_COLOR if item.review else STOP_COLOR, self.text_font, 4)
         if mode == "极简":
             return
 
@@ -451,10 +469,13 @@ class ScoreOverlay:
             for index, (row, anchor, value) in enumerate(zip(rows, item.anchors, result.row_scores)):
                 y = round(anchor.center_y * height)
                 main = index < len(item.main_rows)
-                badge(x, y, f"{value:.2f}", MAIN_COLOR if main else WHITE, face, 2)
+                style = result.row_styles[index]
+                badge(x, y, f"{value:.2f}", STAT_COLORS[style], face, 2)
                 if detailed and not main and (tier := substat_tier(row.stat_name, row.value)):
                     rank, count = tier
                     color = HIGH_TIER_COLOR if rank == count else LOW_TIER_COLOR if rank == 1 else TIER_COLOR
+                    if style == "muted":
+                        color = STAT_COLORS["muted"]
                     rank_x = edge + direction * (column + rank_width // 2)
                     badge(rank_x, y, str(rank), BACKGROUND, rank_face, 2, color)
 

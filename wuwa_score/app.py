@@ -19,7 +19,7 @@ from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
 from .git_support import find_git
-from .overlay import CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
+from .overlay import STAT_COLORS, CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
 from .preferences import (DEFAULT_LIMITS, MODES, load_template_preferences, parse_goals,
                           parse_limits, save_template_preferences)
 from .recognition import Echo
@@ -217,7 +217,8 @@ class ScoreWindow:
             self.rows.heading(column, text=label, anchor="w" if column == "stat" else "center")
             self.rows.column(column, width=width, minwidth=width, stretch=column == "stat",
                              anchor="w" if column == "stat" else "center")
-        self.rows.tag_configure("main", foreground=ACCENT)
+        for style, color in STAT_COLORS.items():
+            self.rows.tag_configure(style, foreground=color)
         self.rows.grid(row=3, column=0, sticky="new")
         self.pull_panel = tk.Canvas(content, background=BG, width=1, height=1,
                                     highlightthickness=0)
@@ -894,7 +895,7 @@ class ScoreWindow:
         if echo.review:
             for variable in (self.potential, self.double_crit, self.potential_probability, self.forecast):
                 variable.set("—")
-            self.advice.set("暂估 · " + echo.review)
+            self.advice.set(f"主词条疑似无效 · {echo.review}" if score.main_warning else "暂估 · " + echo.review)
         elif done:
             self.forecast.set("")
             self.advice.set(score.advice)
@@ -902,7 +903,8 @@ class ScoreWindow:
             self.double_crit.set("已集齐" if score.double_crit_probability == 1 else "未集齐")
             self.potential_probability.set(difference(score.current_score, score.target))
         else:
-            self.schedule_prediction((template, echo.cost, echo.main_rows, echo.sub_rows, self.target))
+            self.schedule_prediction(None if score.main_warning else
+                                     (template, echo.cost, echo.main_rows, echo.sub_rows, self.target))
             self.forecast.set(f"≥ {score.target:g} 分  ·  达标率 {format_target_probability(score.target_probability)}")
             self.advice.set(score.advice)
             self.potential.set(f"{score.potential_score:.2f}")
@@ -918,7 +920,7 @@ class ScoreWindow:
             main = index < len(echo.main_rows)
             tier = "主词条" if main else substat_tier_label(row.stat_name, row.value)
             self.rows.insert("", "end", values=(row.stat_name, row.value_text, tier, f"{points:.2f}"),
-                             tags=("main",) if main else ())
+                             tags=(score.row_styles[index],))
 
 
 def run(template):
