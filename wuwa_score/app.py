@@ -252,6 +252,7 @@ class ScoreWindow:
         width = max(390, root.winfo_reqwidth())
         offset = max(0, (root.winfo_screenwidth() - width) // 2)
         height = min(root.winfo_reqheight(), root.winfo_screenheight() - 90)
+        root.maxsize(root.maxsize()[0], max(root.minsize()[1], height))
         root.geometry(f"{width}x{height}+{offset}+48")
         self.overlay = ScoreOverlay(root)
         root.after(60, self.poll)

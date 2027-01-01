@@ -100,6 +100,7 @@ class TestTemplatePreferences(unittest.TestCase):
             for size in ("390x700", "510x950", "390x700"):
                 root.geometry(size)
                 root.update()
+                self.assertLessEqual(root.winfo_height(), max(root.minsize()[1], root.winfo_reqheight()))
                 self.assertEqual(table.winfo_height(), table.winfo_reqheight())
                 self.assertTrue(table.bbox(last))
 
