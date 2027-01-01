@@ -344,6 +344,40 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(window.selector.get(), "自动匹配 · 露西-通用")
             self.assertFalse(self.path.exists())
 
+    def test_optional_sonata_match_is_temporary_and_yields_to_role_context(self):
+        from concurrent.futures import Future
+
+        echo = Echo(3, (StatRow("导电伤害加成", 30, ""),), (), anchors=(StatAnchor(.8, .35),))
+        with score_window() as window:
+            window.echo = replace(echo, context_role_id="1308")
+            window.render()
+            window.echo = echo
+            window.remember_echo(echo)
+            window.render()
+            self.assertEqual(window.active_template, "丽贝卡-通用")
+
+            future = Future()
+            future.set_result(("熔光熊", "衔梦照世之心"))
+            window.detail_job = future, echo, window.history[0]
+            window.poll_details()
+            self.assertEqual(window.selector.get(), "临时评分模板 · 心-通用")
+            self.assertEqual(window.overlay_template, "临时评分模板 · 心-通用")
+            self.assertEqual(window.score, calculate_echo_score("心-通用", 3, echo.main_rows, ()))
+            self.assertEqual(window.roll_key[0], "心-通用")
+            self.assertEqual(window.last_matched_template, "丽贝卡-通用")
+            self.assertFalse(self.path.exists())
+
+            enriched = window.echo
+            window.echo = replace(enriched, context_role_id="1312")
+            window.render()
+            self.assertEqual(window.selector.get(), "自动匹配 · 锁暝-通用")
+            window.echo = replace(enriched, context_role_id="1312", equipped_names=("丽贝卡",))
+            window.render()
+            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡-通用")
+            window.echo = enriched
+            window.selector.choose("安娜-通用")
+            self.assertEqual(window.active_template, "安娜-通用")
+
     def test_analysis_tracks_current_template_and_pin_across_transitions(self):
         from types import SimpleNamespace
         with score_window() as window:

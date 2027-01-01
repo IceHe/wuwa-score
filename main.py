@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import redirect_stdout
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 from pathlib import Path
 import sys
@@ -11,7 +11,7 @@ from wuwa_score.preferences import parse_target
 from wuwa_score.scoring import (
     double_crit_target_probability, next_rolls, rank_templates,
     calculate_echo_score, default_template, format_probability, format_target_probability, format_template_label,
-    substat_tier_label, template_names,
+    substat_tier_label, template_for_echo_set, template_names,
 )
 
 
@@ -24,9 +24,11 @@ def _panel_report(echo, score):
 
 
 def image_report(echo, template=None, *, target=40, detailed=True):
-    matched = echo.equipped_template if template is None else None
-    name = template or matched or default_template()
-    label = format_template_label(name, automatic=matched is not None, user_specified=template is not None)
+    matched = echo.automatic_template if template is None else None
+    temporary = template_for_echo_set(echo) if template is None and not (matched or echo.review) else None
+    name = template or matched or temporary or default_template()
+    label = (f"临时评分模板 · {temporary}" if temporary else
+             format_template_label(name, automatic=matched is not None, user_specified=template is not None))
 
     def evaluate(item):
         return calculate_echo_score(name, item.cost, item.main_rows, item.sub_rows,
@@ -54,7 +56,13 @@ def score_image(path, template, *, target=40, json_output=False):
         from wuwa_score.ocr import EchoReader
 
         with Image.open(path) as image:
-            echo = EchoReader().read(image)
+            reader = EchoReader()
+            echo = reader.read(image)
+            if (template is None and echo and not (echo.automatic_template or echo.review or echo.set_name)
+                    and echo.anchors and echo.anchors[0].left > .5):
+                from wuwa_score.details import read_details
+                _, group = read_details(image.convert("RGB"), reader=reader)
+                echo = replace(echo, set_name=group)
     if echo is None:
         print("未识别到完整的声骸面板。", file=sys.stderr)
         return 1

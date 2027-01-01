@@ -14,11 +14,12 @@ def _reader():
     return EchoReader()
 
 
-def read_details(frame):
+def read_details(frame, *, reader=None):
     import cv2
     import numpy as np
 
-    reader = _reader()
+    if reader is None:
+        reader = _reader()
     width, height = frame.size
     unit = min(width, height * 16 / 9)
 
@@ -31,15 +32,14 @@ def read_details(frame):
     red, green, blue = cv2.split(pixels)
     gold = (red > 165) & (green > 140) & (cv2.subtract(red, blue) > 36)
     columns = np.flatnonzero(gold.sum(axis=0) > 1)
-    if not columns.size:
-        return "", ""
-    end = columns[-1] + round(.004 * unit)
-    result = reader.model.text_recognizer([cv2.cvtColor(pixels[:, :end], cv2.COLOR_RGB2BGR)])
     name = ""
-    if result and result[0][1] >= .8:
-        name = result[0][0].strip(" .·").replace("・", "·").replace("梦魔·", "梦魇·")
-        if not re.fullmatch(r"[一-鿿·（）A-Za-z0-9]+", name):
-            name = ""
+    if columns.size:
+        end = columns[-1] + round(.004 * unit)
+        result = reader.model.text_recognizer([cv2.cvtColor(pixels[:, :end], cv2.COLOR_RGB2BGR)])
+        if result and result[0][1] >= .8:
+            name = result[0][0].strip(" .·").replace("・", "·").replace("梦魔·", "梦魇·")
+            if not re.fullmatch(r"[一-鿿·（）A-Za-z0-9]+", name):
+                name = ""
 
     boxes = reader._read_boxes("set", crop(.36, .88, .031), height)
     for heading in boxes:

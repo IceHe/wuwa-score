@@ -28,7 +28,7 @@ from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
     calculate_echo_score, default_template, format_rare_probability,
-    best_next_roll, preview_score, reload_templates, substat_tier, tier_emphasis, template_names,
+    best_next_roll, preview_score, reload_templates, substat_tier, tier_emphasis, template_for_echo_set, template_names,
 )
 from .template_selector import TemplateSelector
 
@@ -120,6 +120,7 @@ class ScoreWindow:
         manual_template = template or self.saved_template
         self.manual_template = manual_template if manual_template in choices else None
         self.last_matched_template = None
+        self.set_matched_template = None
         self.active_template = self.manual_template or default_template()
         self.update_job = None
         self.program_updated = False
@@ -871,6 +872,8 @@ class ScoreWindow:
     def template_selection(self):
         if not self.auto_match:
             return self.active_template
+        if self.set_matched_template:
+            return f"临时评分模板 · {self.set_matched_template}"
         if self.active_template == self.last_matched_template:
             return f"{AUTO_TEMPLATE} · {self.active_template}"
         return AUTO_TEMPLATE
@@ -931,7 +934,10 @@ class ScoreWindow:
                     if enriched in self.history:
                         self.history.remove(enriched)
                     self.history[0] = enriched
-                if self.analysis:
+                if group and self.auto_match and not self.echo.automatic_template:
+                    self.render()
+                    self.refresh_overlay()
+                elif self.analysis:
                     self.analysis.refresh()
         if self.detail_due and monotonic() >= self.detail_due and self.roll_due is None:
             from .details import read_details
@@ -968,6 +974,7 @@ class ScoreWindow:
 
     def render(self):
         self.left_score = self.pinned_score = None
+        self.set_matched_template = None
         if self.echo is None:
             automatic = self.last_matched_template if self.auto_match else None
             self.active_template = automatic or self.manual_template or default_template()
@@ -1045,7 +1052,10 @@ class ScoreWindow:
         matched = echo.automatic_template if self.auto_match else None
         if matched is not None and not echo.review:
             self.last_matched_template = matched
-        automatic_template = (matched or self.last_matched_template) if self.auto_match else None
+        if self.auto_match and not (matched or echo.review):
+            self.set_matched_template = template_for_echo_set(echo)
+        automatic_template = (matched or self.set_matched_template or self.last_matched_template
+                              if self.auto_match else None)
         template = automatic_template or self.manual_template or default_template()
         self.active_template = template
         if self.pinned:

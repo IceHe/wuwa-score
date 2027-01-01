@@ -14,6 +14,8 @@ import json
 import math
 from pathlib import Path
 
+from .sonata import SONATA_TEMPLATES
+
 TEMPLATE_FILE = Path(__file__).with_name("templates.json")
 LOCAL_TEMPLATE_FILE = TEMPLATE_FILE.parents[1] / "cache" / "live-templates.json"
 SCORE_PER_ECHO = 50.0
@@ -209,8 +211,24 @@ def template_for_equipped_names(names):
     return next((equipped[name] for name in names if name in equipped), None)
 
 
-def template_for_role_id(role_id):
-    return next((name for name, (role, _, _) in reversed(_catalog.options.items()) if role == role_id), None)
+def template_for_role_id(role_id, *, variant=None):
+    return next((name for name, (role, mode, _) in reversed(_catalog.options.items())
+                 if role == role_id and (variant is None or mode == variant)), None)
+
+
+def template_for_echo_set(echo):
+    """Pick the first preferred set template that accepts this main stat."""
+    fallback = None
+    for candidate in SONATA_TEMPLATES.get(echo.set_name, ()):
+        role, _, variant = candidate.partition(":")
+        name = template_for_role_id(role, variant=variant or None)
+        if name is None:
+            continue
+        fallback = fallback or name
+        _, warning = _stat_hints(_selected_template(name), echo.cost, echo.main_rows, ())
+        if not warning:
+            return name
+    return fallback
 
 
 def active_template_path():

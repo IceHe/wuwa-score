@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import main
-from wuwa_score.recognition import Echo, StatRow
+from wuwa_score.recognition import Echo, StatAnchor, StatRow, TextBox
 from wuwa_score.scoring import default_template
 
 
@@ -42,6 +42,29 @@ class TestImageReport(unittest.TestCase):
             self.assertEqual(json.loads(output.getvalue())["template"], default_template())
             reader.return_value.read.return_value = None
             self.assertEqual(main.score_image("test.png", None, json_output=True), 1)
+
+    def test_screenshot_reads_sonata_without_a_gold_title(self):
+        from PIL import Image
+
+        output = StringIO()
+        with (patch("PIL.Image.open", return_value=Image.new("RGB", (1600, 900))),
+              patch("wuwa_score.ocr.EchoReader") as reader,
+              redirect_stdout(output), redirect_stderr(StringIO())):
+            echo = Echo(3, (), (), anchors=(StatAnchor(.8, .3),))
+            reader.return_value.read.return_value = echo
+            reader.return_value._read_boxes.return_value = [
+                TextBox("合鸣效果", .02, .41, .09, .02),
+                TextBox("衔梦照世之心(2/5)", .03, .44, .15, .02),
+            ]
+            self.assertEqual(main.score_image("test.png", None, json_output=True), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["template"], "心-通用")
+            self.assertEqual(result["label"], "临时评分模板 · 心-通用")
+            reader.return_value.model.text_recognizer.assert_not_called()
+
+        echo = replace(echo, set_name="衔梦照世之心", context_role_id="1308")
+        self.assertEqual(main.image_report(echo, detailed=False)["template"], "丽贝卡-通用")
+        self.assertEqual(main.image_report(echo, "安娜-通用", detailed=False)["template"], "安娜-通用")
 
     def test_reject_invalid_goals_before_running_ocr(self):
         for args in (["--json"], ["--image", "test.png", "--target", "nan"],

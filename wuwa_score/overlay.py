@@ -414,7 +414,7 @@ class ScoreOverlay:
             self._paint_summary(width, height, [*warning, (f"暂估 · {review}", HIGH_TIER_COLOR, not warning), *pinned],
                                 padding, beside_list)
             return
-        if template.startswith(f"{AUTO_TEMPLATE} · "):
+        if template.startswith((f"{AUTO_TEMPLATE} · ", "临时评分模板 · ")):
             summary.append((template, TEMPLATE_COLOR, False))
         else:
             name = template

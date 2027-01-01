@@ -99,6 +99,19 @@ class TestAnalysis(TestCase):
             self.assertAlmostEqual(double_crit_target_probability(default_template(), echo, 0),
                                    score.double_crit_probability)
 
+    def test_sonata_template_uses_role_fit_then_compatible_main_stat(self):
+        self.assertIsNone(scoring.template_for_echo_set(Echo(4, (), (), set_name="未知套装")))
+        for set_name, cost, main, expected in (
+            ("衔梦照世之心", 4, "暴击", "心-通用"),
+            ("凌冽决断之心", 4, "暴击", "珂莱塔-通用"),
+            ("碎梦亡鬼之魇", 4, "暴击", "露西-通用"),
+            ("羽落空尘之歌", 3, "冷凝伤害加成", "洛瑟菈-霜渐-羽落"),
+            ("羽落空尘之歌", 4, "治疗效果加成", "穗穗-通用"),
+        ):
+            with self.subTest(set_name=set_name):
+                echo = Echo(cost, (StatRow(main, 22, ""),), (), set_name=set_name)
+                self.assertEqual(scoring.template_for_echo_set(echo), expected)
+
     def test_alignment_distinguishes_main_from_sub_and_ignores_order(self):
         first = sample()
         other = replace(first, sub_rows=first.sub_rows[1:][::-1])
