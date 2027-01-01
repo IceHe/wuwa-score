@@ -26,7 +26,7 @@ from .recognition import Echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
     calculate_echo_score, default_template, format_probability, format_target_probability, format_template_label,
-    next_roll_hint, preview_score, reload_templates, substat_tier_label, template_names,
+    next_roll_hint, preview_score, reload_templates, substat_tier, tier_emphasis, template_names,
 )
 from .template_selector import TemplateSelector
 
@@ -918,7 +918,11 @@ class ScoreWindow:
         self.cost.set(f"{echo.cost} COST   ·   {self.applied_template_label}")
         for index, (row, points) in enumerate(zip(echo.main_rows + echo.sub_rows, score.row_scores)):
             main = index < len(echo.main_rows)
-            tier = "主词条" if main else substat_tier_label(row.stat_name, row.value)
+            tier = "主词条" if main else ""
+            if not main and (roll := substat_tier(row.stat_name, row.value)):
+                rank = roll[0]
+                mark = {-2: "▼", -1: "↓", 0: "", 1: "↑", 2: "▲"}[tier_emphasis(row.stat_name, rank)]
+                tier = f"{rank}档{mark}"
             self.rows.insert("", "end", values=(row.stat_name, row.value_text, tier, f"{points:.2f}"),
                              tags=(score.row_styles[index],))
 

@@ -244,6 +244,21 @@ def substat_tier_label(stat_name, value):
     return f"{tier[0]}档" if tier else ""
 
 
+def tier_emphasis(name, rank):
+    """Use inclusive tails so a common roll stays neutral."""
+    weights = _SUBSTAT_TIER_WEIGHTS[name]
+    total = sum(weights)
+    if rank == len(weights):
+        return 2
+    if sum(weights[rank - 1:]) <= .25 * total:
+        return 1
+    if rank == 1:
+        return -2
+    if sum(weights[:rank]) <= .50 * total:
+        return -1
+    return 0
+
+
 def resolve_template_name(template_name):
     """Resolve an exact option or migrate a legacy bare character name."""
     return _catalog.resolve(template_name)

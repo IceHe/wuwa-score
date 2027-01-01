@@ -8,7 +8,7 @@ from time import monotonic
 
 from .convene import PULL_COST
 from .preferences import DEFAULT_LIMITS
-from .scoring import format_probability, format_target_probability, substat_tier
+from .scoring import format_probability, format_target_probability, substat_tier, tier_emphasis
 
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -39,13 +39,14 @@ BACKGROUND = "#121C28"
 WHITE = "#F0F5FA"
 MAIN_COLOR = "#7CE5D4"
 TIER_COLOR = "#A8D7FF"
-LOW_TIER_COLOR = "#A8D7B1"
+LOW_TIER_COLOR = "#FF8888"
 HIGH_TIER_COLOR = "#FFD187"
 CONTINUE_COLOR = "#65ED96"
 CAUTION_COLOR = "#FFD187"
 STOP_COLOR = "#FF8282"
 POTENTIAL_COLOR = "#B4C3D4"
 TEMPLATE_COLOR = "#98ACBF"
+TIER_COLORS = {-2: LOW_TIER_COLOR, -1: "#FFB397", 0: TIER_COLOR, 1: "#D6ABFF", 2: HIGH_TIER_COLOR}
 STAT_COLORS = {
     "main": MAIN_COLOR, "invalid": STOP_COLOR, "muted": "#8996A7",
     "useful": "#98EABB", "core": "#FFDA72",
@@ -386,8 +387,8 @@ class ScoreOverlay:
             self.canvas.create_text(badge_right - padding, y, text=f"{points:.2f}",
                                     anchor="e", fill=STAT_COLORS[score.row_styles[index]], font=self.text_font)
             if tier:
-                rank, total = tier
-                color = HIGH_TIER_COLOR if rank == total else LOW_TIER_COLOR if rank == 1 else TIER_COLOR
+                rank = tier[0]
+                color = TIER_COLORS[tier_emphasis(row.stat_name, rank)]
                 if score.row_styles[index] == "muted":
                     color = STAT_COLORS["muted"]
                 self.canvas.create_text(badge_right - badge_width + padding, y, text=f"{rank}档",
@@ -472,8 +473,8 @@ class ScoreOverlay:
                 style = result.row_styles[index]
                 badge(x, y, f"{value:.2f}", STAT_COLORS[style], face, 2)
                 if detailed and not main and (tier := substat_tier(row.stat_name, row.value)):
-                    rank, count = tier
-                    color = HIGH_TIER_COLOR if rank == count else LOW_TIER_COLOR if rank == 1 else TIER_COLOR
+                    rank = tier[0]
+                    color = TIER_COLORS[tier_emphasis(row.stat_name, rank)]
                     if style == "muted":
                         color = STAT_COLORS["muted"]
                     rank_x = edge + direction * (column + rank_width // 2)
