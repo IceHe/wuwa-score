@@ -459,7 +459,7 @@ class TestTemplatePreferences(unittest.TestCase):
         self.assertFalse(calculate_echo_score("通用", 3, main, ()).main_warning)
 
     def test_invalid_main_replaces_advice_and_colors_window_and_overlay(self):
-        from wuwa_score.overlay import STAT_COLORS
+        from wuwa_score.overlay import STAT_COLORS, SCORE_COLORS
         main = (StatRow("防御%", 22.8, ""), StatRow("生命", 2280, ""))
         rows = tuple(StatRow(name, value, "") for name, value in
                      (("暴击", 7.5), ("生命%", 7.9), ("攻击", 40), ("暴击伤害", 15), ("攻击%", 7.9)))
@@ -485,7 +485,7 @@ class TestTemplatePreferences(unittest.TestCase):
                         self.assertIn("本次 +1 分", dict(lines))
                     if mode == "详细":
                         for points, tag in zip(window.score.row_scores, tags):
-                            self.assertIn((f"{points:.2f}", STAT_COLORS[tag]), lines)
+                            self.assertIn((f"{points:.2f}", STAT_COLORS.get(tag) if tag in ("main", "invalid") else SCORE_COLORS[tag]), lines)
             window.manual_template = "渊武-通用"
             window.render()
             self.assertNotIn("无效", window.advice.get())

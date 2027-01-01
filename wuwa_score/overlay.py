@@ -56,6 +56,17 @@ STAT_COLORS = {
     "main": MAIN_COLOR, "invalid": STOP_COLOR, "muted": "#8996A7",
     "useful": "#98EABB", "core": "#FFDA72",
 }
+SCORE_COLORS = {"core": "#FFFFFF", "useful": "#DFE6EF", "muted": STAT_COLORS["muted"]}
+
+
+def score_ink(style, points, bold, regular):
+    if style in ("main", "invalid"):
+        return STAT_COLORS[style], bold
+    if not points:
+        style = "muted"
+    return SCORE_COLORS[style], bold if style == "core" else regular
+
+
 GAIN_SECONDS = 1.6
 FONT = "Microsoft YaHei UI"
 
@@ -364,7 +375,8 @@ class ScoreOverlay:
             return
 
         badge_half = (line_height + 2) // 2
-        score_width = self.text_font.measure("00.00")
+        self.regular_score = font.Font(root=self.canvas, family=FONT, size=-size, weight="normal")
+        score_width = max(self.text_font.measure("00.00"), self.regular_score.measure("00.00"))
         tier_width = self.text_font.measure("8档")
         badge_width = score_width + tier_width + padding * 3
         stat_left = round(min(anchor.left for anchor in echo.anchors) * width)
@@ -389,8 +401,9 @@ class ScoreOverlay:
             row_width = badge_width if tier else score_width + padding * 2
             self.canvas.create_rectangle(badge_right - row_width, y - badge_half,
                                          badge_right, y + badge_half, fill=BACKGROUND, width=0)
+            ink, face = score_ink(score.row_styles[index], points, self.text_font, self.regular_score)
             self.canvas.create_text(badge_right - padding, y, text=f"{points:.2f}",
-                                    anchor="e", fill=STAT_COLORS[score.row_styles[index]], font=self.text_font)
+                                    anchor="e", fill=ink, font=face)
             if tier:
                 rank = tier[0]
                 color = TIER_COLORS[tier_emphasis(row.stat_name, rank)]
@@ -465,7 +478,8 @@ class ScoreOverlay:
             face = font.Font(root=canvas, family=FONT, size=-size, weight="bold")
             rank_face = font.Font(root=canvas, family=FONT, size=-round(size * .8), weight="bold")
             rank_width = rank_face.measure("8") + 5 if detailed else 0
-            column = max(face.measure(text) for text in points) + 4
+            self.regular_score = font.Font(root=canvas, family=FONT, size=-size, weight="normal")
+            column = max(f.measure(text) for text in points for f in (face, self.regular_score)) + 4
             if column + rank_width <= available:
                 break
 
@@ -476,7 +490,8 @@ class ScoreOverlay:
                 y = round(anchor.center_y * height)
                 main = index < len(item.main_rows)
                 style = result.row_styles[index]
-                badge(x, y, f"{value:.2f}", STAT_COLORS[style], face, 2)
+                ink, score_face = score_ink(style, value, face, self.regular_score)
+                badge(x, y, f"{value:.2f}", ink, score_face, 2)
                 if detailed and not main and (tier := substat_tier(row.stat_name, row.value)):
                     rank = tier[0]
                     color = TIER_COLORS[tier_emphasis(row.stat_name, rank)]
