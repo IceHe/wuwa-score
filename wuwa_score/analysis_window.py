@@ -45,10 +45,6 @@ class AnalysisWindow:
         bar = tk.Frame(win, bg=BG)
         bar.pack(fill="x", padx=16)
         self.rate_bar = tk.Frame(win, bg=BG)
-        self.stat = ttk.Combobox(self.rate_bar, values=tuple(SUBSTAT_TIERS), state="readonly", width=12)
-        self.stat.current(0)
-        self.stat.pack(side="left")
-        self.stat.bind("<<ComboboxSelected>>", lambda _: self.show_rates())
         tk.Button(self.rate_bar, text="视频参考 · 鸣潮副词条概率详解 ↗", bg=BG, fg=ACCENT,
                   relief="flat", cursor="hand2", font=(FONT, 9, "underline"),
                   command=lambda: webbrowser.open_new_tab("https://b23.tv/wY1SAOX")).pack(side="right")
@@ -67,6 +63,13 @@ class AnalysisWindow:
         frame = tk.Frame(win, bg=PANEL)
         frame.pack(fill="both", expand=True, padx=16)
         self.table_frame = frame
+        self.rate_tabs = tk.Frame(frame, bg=BG)
+        self.stat = next(iter(SUBSTAT_TIERS))
+        for name in SUBSTAT_TIERS:
+            button = tk.Button(self.rate_tabs, text=name, bg=PANEL, fg=TEXT, relief="flat", bd=0,
+                               activebackground=ACCENT, activeforeground=BG, cursor="hand2",
+                               font=(FONT, 9), padx=8, pady=1, command=lambda stat=name: self.show_rates(stat))
+            button.pack(fill="both", expand=True, padx=(0, 8), pady=(0, 1))
         self.table = tree = ttk.Treeview(frame, show="headings", height=14, selectmode="browse")
         scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scroll.set)
@@ -121,8 +124,11 @@ class AnalysisWindow:
             self.table.heading(name, text=name, anchor="center")
             self.table.column(name, width=width, anchor="center")
 
-    def show_rates(self):
-        name = self.stat.get()
+    def show_rates(self, name):
+        self.stat = name
+        for button in self.rate_tabs.winfo_children():
+            selected = button["text"] == name
+            button.configure(bg=ACCENT if selected else PANEL, fg=BG if selected else TEXT)
         rates = tier_rates(name)
         self.title.set("副词条档位出率")
         self.summary.set(f"已抽中{name}时，各档位的出现概率")
@@ -141,9 +147,15 @@ class AnalysisWindow:
                 self.clear.pack_forget()
                 self.rate_bar.pack(before=self.table_frame, fill="x", padx=16, pady=(0, 8))
                 self.legend.pack(after=self.table_frame, fill="x", padx=16, pady=(8, 0))
-                self.show_rates()
+                self.rate_tabs.pack(side="left", fill="y", before=self.table)
+                self.show_rates(self.stat)
+                self.window.update_idletasks()
+                chrome = self.window.winfo_height() - self.table_frame.winfo_height()
+                self.window.minsize(540, max(420, chrome + self.rate_tabs.winfo_reqheight()))
             return
         self.legend.pack_forget()
+        self.rate_tabs.pack_forget()
+        self.window.minsize(540, 420)
         self.rate_bar.pack_forget()
         self.pin.pack(side="right")
         app = self.owner
