@@ -167,7 +167,7 @@ class ScoreWindow:
         modes.bind("<<ComboboxSelected>>", lambda _: self.apply_template_preferences())
 
         scores = tk.Frame(content, background=BG)
-        scores.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+        scores.grid(row=2, column=0, sticky="ew", pady=(0, 4))
         scores.columnconfigure((0, 1), weight=1, uniform="scores")
         self.current, self.current_label, self.grade, _ = self.score_card(scores, 0, "当前评分", ACCENT)
         self.potential, _, _, self.potential_title = self.score_card(scores, 1, "理论最高", TEXT)
@@ -177,7 +177,7 @@ class ScoreWindow:
         for column, (title, variable) in enumerate((
             ("双暴概率", self.double_crit), ("达成概率", self.potential_probability)
         )):
-            detail = tk.Frame(scores, bg=PANEL, padx=12, pady=6)
+            detail = tk.Frame(scores, bg=PANEL, padx=8, pady=2)
             detail.grid(row=1, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
             label = tk.Label(detail, text=title, bg=PANEL, fg=MUTED, font=(FONT, 9))
             label.pack(side="left")
@@ -185,7 +185,7 @@ class ScoreWindow:
             tk.Label(detail, textvariable=variable, bg=PANEL, fg=TEXT,
                      font=(FONT, 9, "bold")).pack(side="right")
 
-        goals = tk.Frame(scores, bg=PANEL, padx=10, pady=7)
+        goals = tk.Frame(scores, bg=PANEL, padx=8, pady=3)
         goals.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         goals.columnconfigure(0, weight=1)
         self.forecast = tk.StringVar(value=f"目标 {self.target:g} 分")
@@ -206,8 +206,7 @@ class ScoreWindow:
         # Keep the prediction line mapped even when its text is empty.
         self.roll_label.grid(row=2, column=0, columnspan=2, sticky="ew")
         self.cost = tk.StringVar()
-        tk.Label(scores, textvariable=self.cost, bg=BG, fg=MUTED, font=(FONT, 9),
-                 anchor="w").grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
 
         self.rows = tk.Frame(content, bg=PANEL)
         self.rows.columnconfigure(0, weight=1)
@@ -216,14 +215,19 @@ class ScoreWindow:
             anchor = "w" if column == 0 else "center"
             tk.Label(self.rows, text=title, anchor=anchor, bg=BG, fg=MUTED,
                      font=(FONT, 9, "bold"), padx=5, pady=4).grid(row=0, column=column, sticky="ew")
+        tk.Label(self.rows, textvariable=self.cost, bg=BG, fg=MUTED, font=(FONT, 9),
+                 padx=6).grid(row=0, column=0, sticky="e")
+        tk.Frame(self.rows, bg="#42576C", height=1).grid(row=3, column=0, columnspan=4, sticky="ew",
+                                                       padx=5, pady=2)
         self.cells = []
         for index in range(7):
-            self.rows.rowconfigure(index + 1, minsize=28)
+            row_number = index + 1 if index < 2 else index + 2
+            self.rows.rowconfigure(row_number, minsize=28)
             cells = []
             for column in range(4):
                 cell = tk.Label(self.rows, bg=PANEL, anchor="w" if column == 0 else "center",
                                 font=(FONT, 9), padx=5, bd=0)
-                cell.grid(row=index + 1, column=column, sticky="nsew")
+                cell.grid(row=row_number, column=column, sticky="nsew")
                 cells.append(cell)
             self.cells.append(cells)
         self.rows.grid(row=3, column=0, sticky="new")
@@ -433,7 +437,7 @@ class ScoreWindow:
 
     @staticmethod
     def score_card(parent, column, label, color):
-        card = tk.Frame(parent, background=PANEL, padx=12, pady=5)
+        card = tk.Frame(parent, background=PANEL, padx=8, pady=3)
         card.grid(row=0, column=column, sticky="ew", padx=(0, 4) if column == 0 else (4, 0))
         header = tk.Frame(card, bg=PANEL)
         header.pack(fill="x")
@@ -442,8 +446,8 @@ class ScoreWindow:
         grade = tk.Label(header, bg=PANEL, font=(FONT, 10, "bold"))
         grade.pack(side="right")
         value = tk.StringVar(value="—")
-        number = tk.Label(card, textvariable=value, bg=PANEL, fg=color, font=(FONT, 23, "bold"))
-        number.pack(anchor="w")
+        number = tk.Label(header, textvariable=value, bg=PANEL, fg=color, font=(FONT, 17, "bold"))
+        number.pack(side="left", padx=(4, 0))
         return value, number, grade, title
 
     def edit_grades(self):
