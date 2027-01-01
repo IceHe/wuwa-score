@@ -26,7 +26,7 @@ from .git_support import find_git
 from .overlay import TIER_COLORS, STAT_COLORS, score_ink, CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
 from .preferences import (AUTO_TEMPLATE, DEFAULT_LIMITS, load_template_preferences, parse_target,
                           parse_limits, save_template_preferences)
-from .recognition import Echo
+from .recognition import Echo, same_tuning_echo
 from .scanner import GpuStatus, scan_live
 from .scoring import (
     calculate_echo_score, default_template, format_double_crit_probability, find_template_name, format_rare_probability,
@@ -106,7 +106,11 @@ class ScoreWindow:
         self.detail_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="Echo details")
         self.detail_job = None
         self.detail_due = None
-        self.detail_frame = None
+        self.detail_source = None
+        self.last_confirmed = None
+        self.detail_origin = None
+        self.last_window = None
+        self.transition_until = None
         self.pinned = self.pinned_score = None
         self.pending_left = None
         self.left_score = None
@@ -985,18 +989,23 @@ class ScoreWindow:
             self.game = update.game
             self.analyzing = update.analyzing
             if update.echo is not None or update.clear:
-                self.echo_name.set("")
-                self.set_name.set("")
-                self.detail_frame = update.detail
-                self.detail_due = monotonic() + .35 if update.detail is not None else None
+                self.track_transition(update)
                 if update.echo is not None and self.echo is None:
                     self.tabs.select(self.echo_tab)
-                self.echo = update.echo
+                self.echo = self.match_tuning_context(update.echo)
+                self.echo_name.set(self.echo.echo_name if self.echo else "")
+                self.set_name.set(self.echo.set_name if self.echo else "")
                 if update.pulls is not None and self.pulls is None:
                     self.tabs.select(self.pull_tab)
                 self.pulls = update.pulls
                 if self.echo and not self.echo.review:
                     self.remember_echo(self.echo)
+                    self.last_confirmed = self.echo
+                    self.transition_until = None
+                    if update.detail is not None:
+                        self.detail_origin = self.echo
+                        self.detail_source = (update.detail, self.echo, self.history[0])
+                        self.detail_due = monotonic() + .35
                 self.render()
         self.poll_policy()
         self.poll_update()
@@ -1071,6 +1080,34 @@ class ScoreWindow:
     def stat_snapshot(echo):
         return Echo(echo.cost, echo.main_rows, echo.sub_rows, echo_name=echo.echo_name, set_name=echo.set_name)
 
+    def track_transition(self, update):
+        # The scanner clears the visible score while changing panels. Keep only
+        # the last confirmed item across a short gap in the same game window.
+        now = monotonic()
+        if self.transition_until is None and (update.clear or (update.echo and update.echo.review)):
+            self.transition_until = now + 3
+        changed_window = update.game and self.last_window is not None and update.game.hwnd != self.last_window
+        expired = self.transition_until is not None and now > self.transition_until
+        if update.pulls is not None or update.left_only or changed_window or expired:
+            self.last_confirmed = None
+            self.detail_origin = self.detail_source = self.detail_due = None
+        if update.game:
+            self.last_window = update.game.hwnd
+
+    def match_tuning_context(self, echo):
+        if not echo or echo.review:
+            return echo
+        previous = self.last_confirmed
+        if not previous or not same_tuning_echo(previous, echo):
+            self.detail_origin = self.detail_source = self.detail_due = None
+            return echo
+        # Only inherit the prior role in enhancement. A new explicit role wins.
+        if echo.anchors[0].left < .5 and not echo.automatic_template:
+            echo = replace(echo, equipped_names=previous.equipped_names,
+                           context_role_id=previous.context_role_id)
+        return replace(echo, echo_name=echo.echo_name or previous.echo_name,
+                       set_name=echo.set_name or previous.set_name)
+
     def poll_details(self):
         if self.detail_job:
             job, source, entry = self.detail_job
@@ -1081,26 +1118,36 @@ class ScoreWindow:
                 logging.warning("Optional Echo details unavailable: %s", job.exception())
                 return
             name, group = job.result()
-            if source is self.echo and (name or group):
-                self.echo = replace(source, echo_name=name, set_name=group)
-                self.echo_name.set(name)
-                self.set_name.set(group)
+            if (name or group) and (source is self.echo or source is self.detail_origin):
+                current = self.echo if source is self.echo else self.last_confirmed
+                enriched = replace(source, echo_name=name or source.echo_name, set_name=group or source.set_name)
+                if source is not current:
+                    if not current or not same_tuning_echo(enriched, current):
+                        return
+                    enriched = replace(current, echo_name=name or current.echo_name,
+                                       set_name=group or current.set_name)
+                    entry = self.history[0] if self.history else None
+                self.last_confirmed = enriched
                 if self.history and self.history[0] is entry:
-                    enriched = replace(entry, echo_name=name, set_name=group)
-                    if enriched in self.history:
-                        self.history.remove(enriched)
-                    self.history[0] = enriched
-                if group and self.auto_match and not self.echo.automatic_template:
-                    self.render()
-                    self.refresh_overlay()
-                elif self.analysis:
-                    self.analysis.refresh()
+                    snapshot = self.stat_snapshot(enriched)
+                    if snapshot in self.history[1:]:
+                        self.history.remove(snapshot)
+                    self.history[0] = snapshot
+                if current is self.echo:
+                    self.echo = enriched
+                    self.echo_name.set(enriched.echo_name)
+                    self.set_name.set(enriched.set_name)
+                    if group and self.auto_match and not enriched.automatic_template:
+                        self.render()
+                        self.refresh_overlay()
+                    elif self.analysis:
+                        self.analysis.refresh()
         if self.detail_due and monotonic() >= self.detail_due and self.roll_due is None:
             from .details import read_details
             self.detail_due = None
-            frame, self.detail_frame = self.detail_frame, None
-            if self.echo and self.pulls is None and self.history:
-                self.detail_job = (self.detail_pool.submit(read_details, frame), self.echo, self.history[0])
+            frame, source, entry = self.detail_source
+            self.detail_source = None
+            self.detail_job = (self.detail_pool.submit(read_details, frame), source, entry)
 
     def remember_echo(self, echo):
         # Store only the displayed stats, never frame data, equipment or account context.

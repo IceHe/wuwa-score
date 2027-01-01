@@ -575,6 +575,69 @@ class TestTemplatePreferences(unittest.TestCase):
             window.selector.choose("安娜")
             self.assertEqual(window.active_template, "安娜")
 
+    def test_same_echo_keeps_set_template_through_tuning_and_upgrade(self):
+        from wuwa_score.recognition import TextBox
+        from wuwa_score.scanner import Update
+
+        main = (StatRow("攻击%", 9.3, "9.3%"), StatRow("生命", 1185, "1185"))
+        rows = (StatRow("防御%", 10, "10.0%"), StatRow("攻击", 40, "40"))
+        detail = Echo(1, main, rows, anchors=(StatAnchor(.8, .23),),
+                      echo_name="爆爆飞弹犬", set_name="血棘权欲之路")
+        tuning = Echo(1, main, rows, anchors=(StatAnchor(.11, .25),),
+                      title=TextBox("爆爆飞弾犬", .1, .13, .19, .04))
+        with score_window() as window:
+            def show(echo):
+                window.updates.put(Update("识别", echo=echo))
+                window.poll()
+
+            window.target = 35
+            show(detail)
+            window.policy_job[1].result(timeout=5)
+            window.poll_policy()
+            self.assertEqual(window.active_template, "安娜")
+            self.assertEqual(window.score.current_score, 9)
+            self.assertFalse(window.score.continue_tuning)
+            before = window.score
+            window.updates.put(Update("切页", clear=True, analyzing=True))
+            window.poll()
+            show(replace(tuning, review="复核中"))
+            show(tuning)
+            self.assertEqual(window.score, before)
+            self.assertEqual(window.overlay_template, "自动匹配 · 安娜")
+            upgraded = replace(tuning, main_rows=(StatRow("攻击%", 12.2, ""), StatRow("生命", 1550, "")),
+                               sub_rows=rows + (StatRow("暴击", 7.5, ""),))
+            show(upgraded)
+            self.assertEqual(window.active_template, "安娜")
+            show(replace(upgraded, context_role_id="1308"))
+            self.assertEqual(window.active_template, "丽贝卡")
+            show(replace(upgraded, sub_rows=rows + (StatRow("暴击", 8.1, ""),)))
+            self.assertEqual(window.active_template, default_template())
+
+    def test_late_set_ocr_only_enriches_matching_tuning_panel(self):
+        from concurrent.futures import Future
+        from wuwa_score.scanner import Update
+
+        main = (StatRow("攻击%", 9.3, ""), StatRow("生命", 1185, ""))
+        detail = Echo(1, main, (StatRow("攻击", 40, ""),), anchors=(StatAnchor(.8, .23),))
+        with score_window() as window:
+            for name in ("爆爆飞弹犬", "熔光熊"):
+                future = Future()
+                with patch.object(window.detail_pool, "submit", return_value=future):
+                    window.updates.put(Update("详情", echo=detail, detail=object()))
+                    window.poll()
+                    window.updates.put(Update("切页", clear=True, analyzing=True))
+                    window.poll()
+                    window.detail_due = -1
+                    window.roll_due = None
+                    window.poll_details()
+                    tuning = replace(detail, anchors=(StatAnchor(.1, .25),), echo_name=name)
+                    window.updates.put(Update("强化", echo=tuning))
+                    window.poll()
+                    future.set_result(("爆爆飞弹犬", "血棘权欲之路"))
+                    window.poll_details()
+                    expected = "安娜" if name == "爆爆飞弹犬" else default_template()
+                    self.assertEqual(window.active_template, expected)
+
     def test_analysis_tracks_current_template_and_pin_across_transitions(self):
         from types import SimpleNamespace
         with score_window() as window:

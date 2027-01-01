@@ -97,6 +97,36 @@ def clean(text):
     return "".join(normalized.split())
 
 
+def same_tuning_echo(previous, current):
+    """Match a detail panel to its enhancement, including newly unlocked rolls."""
+    if not previous.anchors or not current.anchors or previous.cost != current.cost:
+        return False
+    was_tuning = previous.anchors[0].left < .5
+    tuning = current.anchors[0].left < .5
+    if not (was_tuning or tuning) or len(previous.main_rows) != 2 or len(current.main_rows) != 2:
+        return False
+
+    def title(echo):
+        text = echo.echo_name or (echo.title.text if echo.title else "")
+        return clean(text).replace("弾", "弹").replace("彈", "弹").replace("・", "·")
+
+    old_name, new_name = title(previous), title(current)
+    if old_name and new_name and old_name != new_name:
+        return False
+    if previous.set_name and current.set_name and previous.set_name != current.set_name:
+        return False
+    if any(a.stat_name != b.stat_name or a.value > b.value
+           for a, b in zip(previous.main_rows, current.main_rows)):
+        return False
+    if len(current.sub_rows) < len(previous.sub_rows):
+        return False
+    if any(a.stat_name != b.stat_name or a.value != b.value
+           for a, b in zip(previous.sub_rows, current.sub_rows)):
+        return False
+    # A blank with the same main stats is common. Require a matching name.
+    return bool(previous.sub_rows or (old_name and new_name))
+
+
 def _stat_name(label, percent):
     # OCR can read the stat icons as a leading "+", "X" or "@".
     label = label.lstrip(STAT_LABEL_PREFIX)
