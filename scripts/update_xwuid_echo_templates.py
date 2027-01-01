@@ -6,6 +6,7 @@ Adapted from ok-wuthering-waves' slim branch template updater. See LICENSE.txt.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -147,6 +148,46 @@ def differences(previous, current):
     }
 
 
+def newer_templates(previous, current):
+    return (current["source"]["commit_timestamp"] > previous.get("source", {}).get("commit_timestamp", 0)
+            and any(differences(previous, current).values()))
+
+
+def templates_available(installed):
+    """Compare scoring data without changing the live cache or the updater checkout."""
+    content = installed.read_bytes()
+    previous = json.loads(content)
+    head = git(ROOT, "ls-remote", "--exit-code", SOURCE_REPOSITORY, "refs/heads/main").split()[0]
+    source = previous.get("source", {})
+    if source.get("commit") == head:
+        return False
+    # Image-only commits leave the installed snapshot at its old revision.
+    # Remember comparisons by both inputs so a new local override invalidates them.
+    cache = ROOT / "cache" / "template-check.json"
+    key = [hashlib.sha256(content).hexdigest(), head]
+    try:
+        record = json.loads(cache.read_bytes())
+        if record in ([key, True], [key, False]):
+            return bool(record[1])
+    except (OSError, ValueError):
+        pass
+    with tempfile.TemporaryDirectory() as folder:
+        repo = Path(folder)
+        git(repo, "clone", "--depth=1", "--filter=blob:none", "--no-checkout", "--branch", "main",
+            SOURCE_REPOSITORY, ".")
+        git(repo, "sparse-checkout", "set", "--no-cone", "--stdin", input_text=SPARSE_PATTERNS)
+        git(repo, "checkout", "--detach", "HEAD")
+        current = read_resources(repo)
+    available = newer_templates(previous, current)
+    if current["source"]["commit"] == head:
+        try:
+            cache.parent.mkdir(exist_ok=True)
+            cache.write_text(json.dumps([key, available]), encoding="utf-8")
+        except OSError:
+            pass
+    return available
+
+
 def write_snapshot(path, snapshot):
     """Replace the JSON atomically so the running scorer never reads a partial file."""
     content = json.dumps(snapshot, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
@@ -161,11 +202,15 @@ def main(argv=None):
     parser.add_argument("resource_root", nargs="?", type=Path,
                         default=ROOT / "cache" / "xwuid-score-resources")
     checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--check-installed", type=Path, help="report scoring updates without installing")
     checks.add_argument("--check", action="store_true", help="compare without writing the snapshot")
     checks.add_argument("--verify-current", action="store_true", help="fail if the snapshot needs updating")
     parser.add_argument("--no-fetch", action="store_true", help="use an existing resource checkout")
     parser.add_argument("--output", type=Path, default=SNAPSHOT, help="write to a local template override")
     args = parser.parse_args(argv)
+    if args.check_installed:
+        print("AVAILABLE" if templates_available(args.check_installed) else "CURRENT")
+        return 0
     repo = args.resource_root.resolve()
     if not args.no_fetch:
         refresh_resources(repo)

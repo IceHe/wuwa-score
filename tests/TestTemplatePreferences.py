@@ -45,6 +45,23 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             self.assertEqual(window.threshold, 0)
 
+    def test_template_check_delivers_notice_and_ignores_late_results(self):
+        with score_window() as window, patch.object(app, "find_git", return_value=Path("git.exe")), \
+                patch.object(app.subprocess, "check_output", return_value=b"AVAILABLE") as check:
+            window.check_templates()
+            self.assertIn("--check-installed", check.call_args.args[0])
+            self.assertFalse(window.available_updates)
+            window.poll()
+            self.assertEqual(window.update_notice.cget("text"), "评分模板有更新")
+            window.checking.discard("templates")
+            window.show_update_notice("templates", False)
+            window.update_checks.put("templates")
+            window.poll()
+            self.assertFalse(window.available_updates)
+            check.side_effect = OSError("offline")
+            window.check_templates()
+            self.assertTrue(window.update_checks.empty())
+
     def test_missing_template_and_background_notice(self):
         with score_window() as window, patch.object(window, "start_update") as update:
             selector = window.selector
@@ -59,11 +76,16 @@ class TestTemplatePreferences(unittest.TestCase):
             update.assert_not_called()
             window.update_button.invoke()
             update.assert_called_once_with("templates")
-            window.update_checks.put(window.version.get())
+            window.update_checks.put("program")
             window.poll()
             self.assertEqual(window.root.title(), window.base_title)
             self.assertEqual(window.update_notice.winfo_manager(), "grid")
-            window.show_update_notice(False)
+            window.update_checks.put("templates")
+            window.poll()
+            self.assertEqual(window.update_notice.cget("text"), "程序和模板有更新")
+            window.show_update_notice("program", False)
+            self.assertEqual(window.update_notice.cget("text"), "评分模板有更新")
+            window.show_update_notice("templates", False)
             self.assertFalse(window.update_notice.winfo_manager())
             self.assertEqual(window.root.title(), window.base_title)
 

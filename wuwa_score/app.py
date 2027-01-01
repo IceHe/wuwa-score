@@ -83,7 +83,8 @@ class ScoreWindow:
         self.prefer_gpu = threading.Event()
 
         self.base_title = "wuwa-score · 声骸评分"
-        self.update_available = False
+        self.available_updates = set()
+        self.checking = {"program", "templates"}
         self.update_checks = queue.SimpleQueue()
         self.missing_query = ""
         root.title(self.base_title)
@@ -241,7 +242,8 @@ class ScoreWindow:
                                         cursor="hand2", command=self.open_settings)
         self.update_notice.grid(row=0, column=1, padx=(6, 0))
         self.update_notice.grid_remove()
-        self.version = tk.StringVar(value=build_label(ROOT))
+        self.installed_version = build_label(ROOT)
+        self.version = tk.StringVar(value=self.installed_version)
         self.gpu_status = tk.StringVar(value="正在检测 GPU…")
         self.create_settings(switches)
 
@@ -253,20 +255,60 @@ class ScoreWindow:
         self.overlay = ScoreOverlay(root)
         root.after(60, self.poll)
 
-    def check_version(self, installed):
+    def start_checks(self):
+        # Only plain Python data crosses the thread boundary.
+        threading.Thread(target=self.check_version, name="Version check", daemon=True).start()
+        threading.Thread(target=self.check_templates, name="Template check", daemon=True).start()
+
+    def check_templates(self):
+        try:
+            from .git_support import git_environment
+            from .scoring import active_template_path
+            git = find_git()
+            if git is None:
+                from scripts.update_program import bundled_templates_available
+                if bundled_templates_available(active_template_path()):
+                    self.update_checks.put("templates")
+                return
+            output = subprocess.check_output(
+                [sys.executable, "-m", "scripts.update_xwuid_echo_templates",
+                 "--check-installed", str(active_template_path())],
+                cwd=ROOT, env=git_environment(git), stdin=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+            if output.strip() == b"AVAILABLE":
+                self.update_checks.put("templates")
+        except Exception:
+            logging.debug("Background template check failed", exc_info=True)
+
+    def check_version(self):
         try:
             from scripts.update_program import available_update
-            if available_update(ROOT, installed):
-                self.update_checks.put(installed)
+            if available_update(ROOT, self.installed_version):
+                self.update_checks.put("program")
         except Exception:
             logging.debug("Background version check failed", exc_info=True)
 
-    def show_update_notice(self, available):
-        self.update_available = available
+    def show_update_notice(self, target, available):
         if available:
+            self.available_updates.add(target)
+        else:
+            self.available_updates.discard(target)
+        self.program_button.configure(text="程序有更新" if "program" in self.available_updates else "更新至最新版")
+        self.update_button.configure(text="评分模板有更新" if "templates" in self.available_updates else "更新角色评分模板")
+        if self.available_updates:
+            self.update_notice.configure(text=self.notice_text())
             self.update_notice.grid()
         else:
             self.update_notice.grid_remove()
+        if self.update_job is None and not self.program_updated:
+            self.update_status.set(self.notice_text())
+
+    def notice_text(self):
+        if len(self.available_updates) == 2:
+            return "程序和模板有更新"
+        if "templates" in self.available_updates:
+            return "评分模板有更新"
+        return "有新版本" if self.available_updates else ""
 
     def missing_template(self, query):
         self.missing_query = query
@@ -280,7 +322,7 @@ class ScoreWindow:
             self.target_input.set(f"{self.target:g}")
             self.threshold_input.set("自动" if self.threshold is None else f"{self.threshold:g}")
             if self.update_job is None and not self.program_updated:
-                self.update_status.set("有新版本可用" if self.update_available else "")
+                self.update_status.set(self.notice_text())
             self.settings.update_idletasks()
             x = self.root.winfo_rootx() + (self.root.winfo_width() - self.settings.winfo_reqwidth()) // 2
             y = self.root.winfo_rooty() + (self.root.winfo_height() - self.settings.winfo_reqheight()) // 2
@@ -535,6 +577,7 @@ class ScoreWindow:
             self.show_update_error(title, str(error))
             return
 
+        self.checking.discard(target)
         self.update_job = process, output, target, title
         self.restart_button.state(["disabled"])
         self.program_button.state(["disabled"])
@@ -555,7 +598,7 @@ class ScoreWindow:
             output.seek(0)
             details = output.read().decode("utf-8", errors="replace").strip()
         if code == 0 and target == "program":
-            self.show_update_notice(False)
+            self.show_update_notice("program", False)
         self.program_updated = code == 0 and target == "program" and details.endswith("PROGRAM_UPDATED")
         if self.program_updated:
             self.update_status.set("已更新 · 请重启")
@@ -569,7 +612,7 @@ class ScoreWindow:
             self.show_update_error(title, details[-1400:] or f"更新脚本退出，错误码 {code}")
         elif target == "program":
             self.version.set(build_label(ROOT))
-            self.update_status.set("程序已是最新")
+            self.update_status.set(self.notice_text() or "程序已是最新")
         else:
             self.reload_updated_templates(title)
 
@@ -580,6 +623,7 @@ class ScoreWindow:
             self.show_update_error(title, f"无法加载角色评分模板。当前评分继续使用原有模板。\n\n{error}")
             return
 
+        self.show_update_notice("templates", False)
         self.roll_key = None
         choices = template_names()
         if self.manual_template not in choices:
@@ -594,20 +638,17 @@ class ScoreWindow:
             self.missing_query = ""
         self.render()
         count = len(choices)
-        self.update_status.set(f"已生效 · {count} 套" if changed else f"已是最新 · {count} 套")
+        self.update_status.set(self.notice_text() or (f"已生效 · {count} 套" if changed else f"已是最新 · {count} 套"))
 
     def show_update_error(self, title, details):
         self.update_status.set("更新失败")
         messagebox.showerror(title, details, parent=self.root)
 
     def poll(self):
-        if not self.update_checks.empty():
-            installed = self.update_checks.get_nowait()
-            updating_program = self.update_job is not None and self.update_job[2] == "program"
-            if installed == self.version.get() and not self.program_updated and not updating_program:
-                self.show_update_notice(True)
-                if self.update_job is None:
-                    self.update_status.set("有新版本可用")
+        while not self.update_checks.empty():
+            target = self.update_checks.get_nowait()
+            if target in self.checking:
+                self.show_update_notice(target, True)
         events = []
         for _ in range(64):
             try:
@@ -840,8 +881,7 @@ def run(template):
     worker = threading.Thread(target=scan_live, args=(updates, stop),
                               kwargs={"prefer_gpu": window.prefer_gpu}, name="Echo OCR")
     worker.start()
-    threading.Thread(target=window.check_version, args=(window.version.get(),),
-                     name="Version check", daemon=True).start()
+    root.after(1500, window.start_checks)
     try:
         root.mainloop()
     finally:

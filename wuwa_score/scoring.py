@@ -137,6 +137,7 @@ class TemplateCatalog:
     equipped: dict[str, str]
     default: str
     source_timestamp: int = field(compare=False)
+    source_path: Path = field(compare=False)
 
     def resolve(self, name):
         if name in self.options:
@@ -160,7 +161,7 @@ def _load_catalog(path):
         for label in options
         if label != default and "-" in label
     }
-    return TemplateCatalog(options, equipped, default, timestamp if type(timestamp) is int else 0)
+    return TemplateCatalog(options, equipped, default, timestamp if type(timestamp) is int else 0, path)
 
 
 def _load_current_catalog():
@@ -208,6 +209,10 @@ def template_for_equipped_names(names):
 
 def template_for_role_id(role_id):
     return next((name for name, (role, _, _) in reversed(_catalog.options.items()) if role == role_id), None)
+
+
+def active_template_path():
+    return _catalog.source_path
 
 
 def template_names():

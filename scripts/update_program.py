@@ -47,6 +47,15 @@ def version_key(tag):
     return (*components, 0) if len(components) == 3 else tuple(components)
 
 
+def bundled_templates_available(installed):
+    """Without Git, check the project's published scoring snapshot."""
+    from scripts.update_xwuid_echo_templates import newer_templates
+
+    slug = REPO_URL.removeprefix("https://github.com/")
+    remote = json.loads(fetch(f"https://raw.githubusercontent.com/{slug}/main/wuwa_score/templates.json"))
+    return newer_templates(json.loads(installed.read_text(encoding="utf-8")), remote)
+
+
 def available_update(root, version):
     """Read remote metadata only. Match the updater's release and main channels."""
     if not (root / ".git").exists() and (root / VERSION_FILE).is_file():

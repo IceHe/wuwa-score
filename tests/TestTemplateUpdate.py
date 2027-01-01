@@ -22,6 +22,27 @@ def template(name):
 
 
 class TestTemplateUpdate(unittest.TestCase):
+    def test_check_compares_effective_data_and_caches_image_only_changes(self):
+        previous = {"source": {"commit": "old", "commit_timestamp": 100},
+                    "templates": {"default": {"default": template("通用")}}, "conditions": {}}
+        remote = {**previous, "source": {"commit": "new", "commit_timestamp": 200}}
+        with tempfile.TemporaryDirectory() as folder, patch.object(updater, "ROOT", Path(folder)), \
+                patch.object(updater, "git", return_value="new"), patch.object(updater, "read_resources") as read:
+            installed = Path(folder) / "local.json"
+            installed.write_text(json.dumps(previous))
+            read.return_value = remote
+            self.assertFalse(updater.templates_available(installed))
+            self.assertFalse(updater.templates_available(installed))
+            read.assert_called_once()
+            previous["conditions"] = {"1001": [{"name": "old"}]}
+            installed.write_text(json.dumps(previous))
+            self.assertTrue(updater.templates_available(installed))
+            self.assertEqual(json.loads(installed.read_bytes()), previous)
+            self.assertFalse(updater.newer_templates(remote, previous))
+            installed.write_text(json.dumps(remote))
+            self.assertFalse(updater.templates_available(installed))
+            self.assertEqual(read.call_count, 2)
+
     def test_reads_tracked_chinese_variant_and_conditions(self):
         conditions = [{"name": "试验"}]
         files = {
