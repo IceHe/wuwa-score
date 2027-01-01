@@ -318,7 +318,7 @@ class ScoreOverlay:
         # A transition notice may be drawn before the first stat anchors arrive.
         beside_list = status is not None or bool(echo.anchors and echo.anchors[0].left < .5)
         if status is not None:
-            summary = [(line, MAIN_COLOR if index == 0 else WHITE)
+            summary = [(line, MAIN_COLOR if index == 0 else WHITE, index == 0)
                        for index, line in enumerate(status.splitlines())]
             self._paint_summary(width, height, summary, padding, beside_list)
             return
@@ -334,12 +334,13 @@ class ScoreOverlay:
         if pinned_score is not None:
             delta = difference(score.current_score, pinned_score.current_score)
             color = "#65ED96" if delta.startswith("+") else "#FF7272" if delta.startswith("-") else WHITE
-            pinned.append((f"较固定 {delta} 分", color))
+            pinned.append((f"较固定 {delta} 分", color, False))
         warning = []
         if score.main_warning:
-            warning = [("主词条疑似无效", CAUTION_COLOR) if review else (score.main_warning, STOP_COLOR)]
+            warning = [("主词条疑似无效", CAUTION_COLOR, True) if review else
+                       (score.main_warning, STOP_COLOR, True)]
         if echo.comparison_pending is True:
-            self._paint_summary(width, height, [*warning, (current, grade_color), ("左侧暂未识别", WHITE)],
+            self._paint_summary(width, height, [*warning, (current, grade_color, True), ("左侧暂未识别", WHITE, False)],
                                 padding, beside_list)
             return
         done = not review and len(echo.sub_rows) == 5
@@ -347,20 +348,20 @@ class ScoreOverlay:
         if not review and not warning:
             if done:
                 crit = "双暴" if score.double_crit_probability == 1 else "无双暴"
-                summary.append((f"{current} · {crit}", grade_color))
-                summary.append((final_summary(score), advice_color(score)))
+                summary.append((f"{current} · {crit}", grade_color, True))
+                summary.append((final_summary(score), advice_color(score), True))
             else:
-                summary.append((f"{score.current_score:.2f} 分 · {score.advice}", advice_color(score)))
+                summary.append((f"{score.current_score:.2f} 分 · {score.advice}", advice_color(score), True))
             if not done:
-                summary.append((f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR))
+                summary.append((f"双暴概率 {score.double_crit_probability:.2%}", HIGH_TIER_COLOR, False))
                 probability = format_rare_probability(score.potential_score_probability).replace("%", " %")
                 summary.append((f"理论最高 {score.potential_score:.2f} 分 · 概率 {probability}",
-                                POTENTIAL_COLOR))
+                                POTENTIAL_COLOR, False))
         summary.extend(pinned)
         if gain and not review:
-            summary.append((gain, HIGH_TIER_COLOR))
+            summary.append((gain, HIGH_TIER_COLOR, True))
         elif roll_hint and not (review or warning or done):
-            summary.append((roll_hint, TIER_COLOR))
+            summary.append((roll_hint, TIER_COLOR, False))
         badge_half = (line_height + 2) // 2
         self.regular_score = font.Font(root=self.canvas, family=FONT, size=-size, weight="normal")
         score_width = max(self.text_font.measure("00.00"), self.regular_score.measure("00.00"))
@@ -404,14 +405,14 @@ class ScoreOverlay:
                                         anchor="w", fill=color, font=self.text_font)
 
         if review:
-            self._paint_summary(width, height, [*warning, (f"暂估 · {review}", HIGH_TIER_COLOR), *pinned],
+            self._paint_summary(width, height, [*warning, (f"暂估 · {review}", HIGH_TIER_COLOR, not warning), *pinned],
                                 padding, beside_list)
             return
         if template.startswith(f"{AUTO_TEMPLATE} · "):
-            summary.append((template, TEMPLATE_COLOR))
+            summary.append((template, TEMPLATE_COLOR, False))
         else:
             name = template
-            summary.append((f"{name}评分", TEMPLATE_COLOR))
+            summary.append((f"{name}评分", TEMPLATE_COLOR, False))
         self._paint_summary(width, height, summary, padding, beside_list)
 
     def _paint_comparison(self, width, height, echo, score, left_score, template, limits):
@@ -499,30 +500,23 @@ class ScoreOverlay:
             # Keep both edges clear even as the probability or template changes.
             inset = padding
             available = 2 * (round(width * .525) - center) - 2 * inset
-        # Fit each line independently. A long template or tied prediction
-        # must not force the score and probability into the smallest font.
+        else:
+            available = 2 * (center - inset)
+
+        # Give every line one of two roles. Wrap long text within the space
+        # beside the stats instead of assigning a separate font size to it.
         size = abs(self.text_font.cget("size"))
-        self.summary_fonts = {size: self.text_font}
-        lines = []
-        for text, color in summary:
-            face = self.text_font
-            reduction = 2 if color == TEMPLATE_COLOR else 1 if color == POTENTIAL_COLOR else 0
-            line_size = size
-            while line_size > 5 and (line_size > size - reduction or
-                                     (beside_list and face.measure(text) > available)):
-                line_size -= 1
-                if line_size not in self.summary_fonts:
-                    smaller = self.text_font.copy()
-                    smaller.configure(size=-line_size)
-                    self.summary_fonts[line_size] = smaller
-                face = self.summary_fonts[line_size]
-            lines.append((text, color, face))
-        line_height = self.text_font.metrics("linespace")
-        summary_width = max(line_font.measure(text) for text, _, line_font in lines) + 2 * inset
-        top = round(height * 0.095)
-        self.canvas.create_rectangle(center - summary_width // 2, top,
-                                     center + summary_width // 2, top + line_height * len(summary) + padding * 2,
-                                     fill=BACKGROUND, width=0)
-        for index, (text, color, line_font) in enumerate(lines):
-            self.canvas.create_text(center, top + padding + line_height * (index + .5), text=text,
-                                    anchor="center", fill=color, font=line_font)
+        self.summary_font = font.Font(root=self.canvas, family=FONT, size=-round(size * .85), weight="normal")
+        top = round(height * .095)
+        background = self.canvas.create_rectangle(center, top, center, top, fill=BACKGROUND, width=0)
+        y = top + padding
+        half_width = 0
+        for text, color, important in summary:
+            face = self.text_font if important else self.summary_font
+            item = self.canvas.create_text(center, y, text=text, anchor="n", fill=color, font=face,
+                                           justify="center", width=max(1, available - 4))
+            left, _, right, bottom = self.canvas.bbox(item)
+            half_width = max(half_width, center - left, right - center)
+            y = bottom + 1
+        self.canvas.coords(background, center - half_width - inset, top,
+                           center + half_width + inset, y + padding)

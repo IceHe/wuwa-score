@@ -495,8 +495,12 @@ class TestTemplatePreferences(unittest.TestCase):
                 canvas = overlay.canvas
                 lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")
                          for i in canvas.find_all() if canvas.type(i) == "text"}
-                self.assertNotEqual(lines["理论最高 45.47 分 · 概率 1/100万"], str(overlay.text_font))
-                self.assertNotEqual(lines[prefix + "安娜-通用评分"], str(overlay.text_font))
+                primary = overlay.text_font
+                secondary = overlay.summary_font
+                self.assertLess(abs(secondary.cget("size")), abs(primary.cget("size")))
+                self.assertEqual(primary.cget("weight"), "bold")
+                self.assertEqual(secondary.cget("weight"), "normal")
+                self.assertEqual(list(lines.values())[1:], [str(primary), *[str(secondary)] * 4])
                 self.assertEqual(list(lines)[1], f"{score.current_score:.2f} 分 · {score.advice}")
                 self.assertFalse(any("达标率" in line for line in lines))
                 self.assertIn("下条最佳 暴击 · 平均 +9.68 分", lines)
@@ -528,10 +532,13 @@ class TestTemplatePreferences(unittest.TestCase):
                         self.assertGreaterEqual(x1, round(w * .35))
                         self.assertLessEqual(x2, round(w * .525))
                         texts = items[items.index(box)+1:]
+                        previous_bottom = 0
                         for item in texts:
-                            left, _, right, _ = canvas.bbox(item)
+                            left, top, right, bottom = canvas.bbox(item)
                             self.assertGreaterEqual(left, x1)
                             self.assertLessEqual(right, x2)
+                            self.assertGreaterEqual(top, previous_bottom)
+                            previous_bottom = bottom
                         if mode == "详细":
                             self.assertIn("理论最高 49.97 分 · 概率 1/100万",
                                           [canvas.itemcget(i, "text") for i in texts])

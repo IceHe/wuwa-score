@@ -28,6 +28,7 @@ class TestComparison(unittest.TestCase):
         face.return_value.copy.return_value = face.return_value
         overlay = ScoreOverlay.__new__(ScoreOverlay)
         overlay.canvas = Mock()
+        overlay.canvas.bbox.return_value = (674, 0, 734, 20)
         echo = find_echo(panel([]), tuning=False)
         score = calculate_echo_score(default_template(), echo.cost, echo.main_rows, echo.sub_rows)
         overlay._paint(1600, 900, echo, replace(score, current_score=33.22),
