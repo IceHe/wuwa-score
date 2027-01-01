@@ -46,6 +46,27 @@ class TestPotentialScoreProbability(unittest.TestCase):
         self.assertEqual(solve.cache_info().hits, hits + 1)
         self.assertTrue(result.continue_tuning)
 
+    def test_depth_preserves_decision_and_inverts_blank_cost(self):
+        main = (StatRow("导电伤害加成", 15.6, ""), StatRow("攻击", 52, ""))
+        rows = (StatRow("生命%", 7.9, ""), StatRow("生命", 390, ""))
+
+        def evaluate(depth, blank):
+            return calculate_echo_score("角色-通用", 3, main, rows, target=35,
+                                        weights=(blank, 1, 0), depth=depth)
+
+        deep = evaluate("深入", 20)
+        self.assertAlmostEqual(deep.blank_threshold, 33.34, places=2)
+        self.assertFalse(deep.close_call)
+        for blank, keep in ((33, False), (34, True)):
+            fast = evaluate("快速", blank)
+            standard = evaluate("标准", blank)
+            self.assertEqual(fast.continue_tuning, keep)
+            self.assertEqual(standard.continue_tuning, keep)
+            self.assertFalse(fast.close_call)
+            self.assertTrue(standard.close_call)
+            self.assertIsNone(standard.blank_threshold)
+            self.assertEqual(standard.target_probability, deep.target_probability)
+
     def test_expensive_final_stages_can_stop_even_with_possible_target(self):
         main = (StatRow("暴击", 22, ""), StatRow("攻击", 150, ""))
         rows = (StatRow("防御%", 10, ""), StatRow("生命%", 7.9, ""), StatRow("防御", 60, ""))

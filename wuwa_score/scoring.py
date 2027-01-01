@@ -119,6 +119,8 @@ class EchoScoreResult:
     expected_score: float
     advice: str
     continue_tuning: bool | None = None
+    close_call: bool = False
+    blank_threshold: float | None = None
     row_styles: tuple[str, ...] = ()
     main_warning: str = ""
 
@@ -488,27 +490,39 @@ def _target_odds(names, slots, score_substat, needed):
     return chance, mean_gain
 
 
-def _forecast(candidates, slots, score_substat, current, target, main_score, weights, solver):
+@dataclass(frozen=True)
+class _Advice:
+    text: str
+    keep: bool | None = None
+    close: bool = False
+    threshold: float | None = None
+
+
+def _direct(function, *args):
+    return function(*args)
+
+
+def _forecast(candidates, slots, score_substat, current, target, main_score, weights, solver, depth):
     if not slots:
         reached = current >= target
-        return float(reached), current, "已调谐完 · " + ("达标" if reached else "未达标"), None
+        return float(reached), current, _Advice("已调谐完 · " + ("达标" if reached else "未达标"))
 
     needed = round(target * 100) - round(current * 100)
     chance, mean_gain = _target_odds((name for _, name in candidates), slots, score_substat, needed)
     expected = round(current + mean_gain, 2)
     if needed <= 0:
-        return chance, expected, "已达标 · 建议保留", None
+        return chance, expected, _Advice("已达标 · 建议保留")
     if not chance:
-        return chance, expected, "建议停止 · 理论上限不足", False
+        return chance, expected, _Advice("建议停止 · 理论上限不足", False)
     if slots == 5:
-        return chance, expected, "建议继续", True
+        return chance, expected, _Advice("建议继续", True)
 
     if solver is None:
-        return chance, expected, "", None
+        return chance, expected, _Advice("")
     gap = round(target * 100) - round(main_score * 100)
     fresh, _ = _target_odds(SUBSTAT_TIERS, 5, score_substat, gap)
     if not fresh:
-        return chance, expected, "请复核词条", None
+        return chance, expected, _Advice("请复核词条")
     rolls = {
         name: tuning.distribution([round(score_substat(name, v) * 100) for v in tiers],
                                   _SUBSTAT_TIER_WEIGHTS[name])
@@ -517,15 +531,29 @@ def _forecast(candidates, slots, score_substat, current, target, main_score, wei
     pool = tuple(sorted(rolls.values()))
     remaining = tuple(sorted(rolls[name] for _, name in candidates))
     if len(remaining) != len(pool) - (5 - slots):
-        return chance, expected, "请复核词条", None
-    policy = solver(pool, gap, weights, fresh)
+        return chance, expected, _Advice("请复核词条")
+    policy = solver(tuning.solve, pool, gap, weights, fresh, depth != "快速")
     if policy is None:
-        return chance, expected, "策略计算中…", None
+        return chance, expected, _Advice("策略计算中…")
     if remaining not in policy:
-        return chance, expected, "策略计算失败", None
-    keep = needed <= policy[remaining]
-    advice = "建议继续 · 比换胚子更省" if keep else "建议停止 · 换胚子更划算"
-    return chance, expected, advice, keep
+        return chance, expected, _Advice("策略计算失败")
+    cutoff = policy[remaining]
+    keep = needed <= cutoff.keep
+    close = cutoff.definite_keep < needed <= cutoff.possible_keep
+    action = "建议继续" if keep else "建议停止"
+    reason = "比换胚子更省" if keep else "换胚子更划算"
+    if close:
+        action = "可尝试" if keep else "建议止损"
+        reason = "两者成本接近"
+    threshold = None
+    if depth == "深入":
+        threshold = solver(tuning.blank_threshold, pool, gap, weights, remaining, needed, chance)
+        if threshold is not None:
+            if threshold < 0:
+                reason = "胚子充足也值得"
+            else:
+                reason = f"胚子临界权重 {threshold:.4g}"
+    return chance, expected, _Advice(f"{action} · {reason}", keep, close, threshold)
 
 
 def _score_rows(template, cost, main_rows, sub_rows):
@@ -667,7 +695,7 @@ def best_next_roll(template_name, echo, target):
 
 
 def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40,
-                         weights=tuning.DEFAULT_WEIGHTS, solver=tuning.solve):
+                         weights=tuning.DEFAULT_WEIGHTS, solver=_direct, depth=tuning.DEFAULT_DEPTH):
     """Score OCR rows using XW-UID's per-entry truncation and 50-point scale."""
     template = _selected_template(template_name)
     result = _score_rows(template, cost, main_rows, sub_rows)
@@ -687,14 +715,15 @@ def calculate_echo_score(template_name, cost, main_rows, sub_rows, *, target=40,
     )
     current = round(sum(row_scores), 2)
     styles, warning = _stat_hints(template, cost, main_rows, sub_rows)
-    chance, expected, advice, keep = _forecast(
+    chance, expected, advice = _forecast(
         candidates, remaining_slots, score_substat, current, target,
-        sum(row_scores[:len(main_rows)]), weights, solver if not warning else None,
+        sum(row_scores[:len(main_rows)]), weights, solver if not warning else None, depth,
     )
     return EchoScoreResult(
         row_styles=styles, main_warning=warning,
-        target=target, continue_tuning=keep, target_probability=chance, expected_score=expected,
-        advice=warning or advice,
+        target=target, continue_tuning=advice.keep, target_probability=chance, expected_score=expected,
+        close_call=advice.close, blank_threshold=advice.threshold,
+        advice=warning or advice.text,
         cost=cost,
         row_scores=row_scores,
         current_score=current,

@@ -90,7 +90,7 @@ def advice_color(score):
         return CONTINUE_COLOR
     if not score.target_probability:
         return STOP_COLOR
-    if score.continue_tuning is None:
+    if score.continue_tuning is None or score.close_call:
         return CAUTION_COLOR
     return CONTINUE_COLOR if score.continue_tuning else STOP_COLOR
 

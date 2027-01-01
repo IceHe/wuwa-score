@@ -82,7 +82,7 @@ def benchmark(template, cost, primary, target):
                 prob = chances[used]
                 stop = (prob <= 0) | (prob < cutoff * (1 - 1e-12))
                 if size and policy:
-                    stop = np.arange(len(mass)) > policy[remaining(used)]
+                    stop = np.arange(len(mass)) > policy[remaining(used)].keep
                 losses[size] += mass[stop].sum()
                 mass[stop] = 0
                 if not mass.any():

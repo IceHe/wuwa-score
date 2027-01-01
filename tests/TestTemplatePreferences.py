@@ -258,6 +258,34 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertTrue(window.score.continue_tuning)
             self.assertIsNone(window.policy_job)
 
+    def test_depth_saves_and_refines_only_the_current_echo(self):
+        main = (StatRow("导电伤害加成", 15.6, ""), StatRow("攻击", 52, ""))
+        rows = (StatRow("生命%", 7.9, ""), StatRow("生命", 390, ""))
+        with score_window() as window:
+            self.assertEqual(window.depth, "标准")
+            window.echo = Echo(3, main, rows)
+            window.target_input.set("35")
+            window.depth_input.set("深入")
+            window.apply_goals()
+            window.policy_job[1].result(timeout=5)
+            window.poll_policy()
+            self.assertFalse(window.score.continue_tuning)
+            self.assertIsNone(window.score.blank_threshold)
+            cancel = window.policy_cancel
+            window.echo = replace(window.echo, sub_rows=rows[:1])
+            window.render()
+            self.assertTrue(cancel.is_set())
+            window.policy_job[1].result(timeout=5)
+            window.poll_policy()
+            window.policy_job[1].result(timeout=5)
+            window.poll_policy()
+            self.assertTrue(window.score.continue_tuning)
+            self.assertLess(window.score.blank_threshold, 20)
+            self.assertIsNone(window.policy_job)
+        with score_window() as window:
+            self.assertEqual(window.depth, "深入")
+            self.assertEqual(window.depth_box.get(), "深入")
+
     def test_custom_resource_values_are_validated_and_restored(self):
         with score_window() as window, patch.object(app.messagebox, "showerror") as error:
             window.strategy_input.set("自定义")

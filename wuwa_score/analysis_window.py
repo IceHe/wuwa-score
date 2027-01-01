@@ -228,8 +228,14 @@ class AnalysisWindow:
         positive = sum(r.positive_probability for r in rolls) / len(rolls)
         mean = sum(r.mean for r in rolls) / len(rolls)
         self.summary.set(f"剩 {5 - len(app.echo.sub_rows)} 条  ·  加分率 {positive:.2%}  ·  平均 +{mean:.2f}  ·  {joint_text}")
-        self.note.set(f"每种词条出现概率为 {1 / len(rolls):.2%}。假设类型等概率且不重复。\n"
-                      f"达标率指下一条出现该类型后，开满达到 {app.target:g} 分的概率，已按档位加权。")
+        threshold = app.score.blank_threshold
+        if threshold is None:
+            detail = f"每种词条出现概率为 {1 / len(rolls):.2%}。假设类型等概率且不重复。"
+        elif threshold < 0:
+            detail = "胚子权重为 0 时也值得继续。"
+        else:
+            detail = f"当前胚子权重 {app.resource_weights[0]:g}，高于约 {threshold:.4g} 时建议继续，低于时建议停止。"
+        self.note.set(f"{detail}\n达标率指下一条出现该类型后，开满达到 {app.target:g} 分的概率，已按档位加权。")
         for r in rolls:
             self.table.insert("", "end", values=(r.name, f"{r.minimum:.2f} – {r.maximum:.2f}",
                               f"+{r.mean:.2f}", format_rare_probability(r.target_probability)),

@@ -116,11 +116,13 @@ class ScoreWindow:
         switches = dict(topmost=True, overlay_enabled=True, overlay_advice_reason=False, prefer_gpu=True)
         (self.saved_template, self.saved_auto_match, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
+        self.depth = switches.get("depth", tuning.DEFAULT_DEPTH)
         self.strategy = switches.get("strategy", tuning.DEFAULT_STRATEGY)
         self.custom_weights = switches.get("custom_weights", tuning.DEFAULT_WEIGHTS)
         self.policy_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="Tuning")
         self.policy_job = None
         self.policy_request = None
+        self.policy_cancel = None
         self.policies = {}
         self.window_position = switches.get("window_position")
         self.position_timer = None
@@ -405,6 +407,8 @@ class ScoreWindow:
 
     def open_settings(self):
         if not self.settings.winfo_ismapped():
+            self.depth_input.set(self.depth)
+            self.show_depth()
             self.strategy_input.set(self.strategy)
             for field, weight in zip(self.weight_inputs, self.custom_weights):
                 field.set(str(weight))
@@ -484,6 +488,16 @@ class ScoreWindow:
             entry.bind("<Return>", self.apply_goals)
             self.weight_inputs.append(field)
         self.show_strategy()
+        self.depth_input = tk.StringVar(value=self.depth)
+        self.depth_box = ttk.Combobox(goals, style="Score.TCombobox", state="readonly", width=12,
+                                      values=tuple(tuning.DEPTHS), textvariable=self.depth_input)
+        pair(tk.Label(goals, text="推理强度", bg=PANEL, fg=TEXT, font=(FONT, 9), anchor="w"),
+             self.depth_box, 6)
+        self.depth_box.bind("<<ComboboxSelected>>", self.show_depth)
+        self.depth_note = tk.StringVar()
+        tk.Label(goals, textvariable=self.depth_note, bg=PANEL, fg=MUTED, font=(FONT, 9),
+                 wraplength=300, justify="left").grid(row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.show_depth()
         ttk.Button(goals, text="等级设置", style="Score.TButton", command=self.edit_grades).grid(
             row=0, column=1, sticky="e")
 
@@ -596,6 +610,10 @@ class ScoreWindow:
             self.manual_template = self.saved_template = name
         self.apply_template_preferences()
 
+    def show_depth(self, event=None):
+        self.depth_note.set(tuning.DEPTHS[self.depth_input.get()])
+        self.depth_box.selection_clear()
+
     def show_strategy(self, event=None):
         preset = tuning.PRESETS.get(self.strategy_input.get())
         if preset:
@@ -621,6 +639,7 @@ class ScoreWindow:
                 messagebox.showerror("输入无效", "权重范围为 0–1000000，调谐器和密音筒不能同时为 0。",
                                      parent=self.settings)
                 return
+        self.depth = self.depth_input.get()
         self.strategy = strategy
         self.target = target
         self.target_input.set(f"{self.target:g}")
@@ -667,6 +686,8 @@ class ScoreWindow:
         if self.position_timer is not None:
             self.root.after_cancel(self.position_timer)
         self.remember_position()
+        if self.policy_cancel:
+            self.policy_cancel.set()
         self.policy_pool.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
 
@@ -676,7 +697,7 @@ class ScoreWindow:
                                       self.target, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
                                       overlay_advice_reason=self.overlay_advice_reason.get(),
-                                      strategy=self.strategy, custom_weights=self.custom_weights,
+                                      strategy=self.strategy, custom_weights=self.custom_weights, depth=self.depth,
                                       prefer_gpu=self.gpu_preference, window_position=self.window_position)
         except OSError:
             logging.exception("Could not save scoring template preferences")
@@ -1038,6 +1059,8 @@ class ScoreWindow:
             self.active_template = default_template() if self.auto_match else self.manual_template or default_template()
         self.policy_request = None
         self._render_current()
+        if self.policy_cancel and self.policy_job[0] != self.policy_request:
+            self.policy_cancel.set()
         self.selector.display_active(self.template_selection)
         if self.analysis:
             self.analysis.refresh()
@@ -1048,7 +1071,12 @@ class ScoreWindow:
         # Coalesce rapid OCR changes. Only the latest request waits behind an active solve.
         self.policy_request = key
         if self.policy_job is None:
-            self.policy_job = key, self.policy_pool.submit(tuning.solve, *key)
+            function, *args = key
+            kwargs = {}
+            if function is tuning.blank_threshold:
+                self.policy_cancel = threading.Event()
+                kwargs["cancelled"] = self.policy_cancel
+            self.policy_job = key, self.policy_pool.submit(function, *args, **kwargs)
         return None
 
     def poll_policy(self):
@@ -1058,26 +1086,32 @@ class ScoreWindow:
         if not future.done():
             return
         self.policy_job = None
-        try:
-            policy = future.result()
-        except Exception:
-            logging.exception("Failed to calculate tuning policy")
-            policy = {}
-        if len(self.policies) >= 8:
-            self.policies.pop(next(iter(self.policies)))
-        self.policies[key] = policy
+        cancelled = self.policy_cancel and self.policy_cancel.is_set()
+        self.policy_cancel = None
+        if not cancelled:
+            try:
+                result = future.result()
+            except Exception:
+                logging.exception("Failed to calculate tuning policy")
+                result = {} if key[0] is tuning.solve else None
+            if len(self.policies) >= 16:
+                self.policies.pop(next(iter(self.policies)))
+            self.policies[key] = result
         if self.policy_request == key:
             self.render()
         elif self.policy_request:
             self.request_policy(*self.policy_request)
 
+    @property
+    def resource_weights(self):
+        preset = tuning.PRESETS.get(self.strategy)
+        return preset[0] if preset else self.custom_weights
+
     def score_panel(self, template, echo, *, preview=False):
         if echo.review or preview:
             return preview_score(template, echo)
-        preset = tuning.PRESETS.get(self.strategy)
-        weights = preset[0] if preset else self.custom_weights
         return calculate_echo_score(template, echo.cost, echo.main_rows, echo.sub_rows,
-                                    target=self.target, weights=weights,
+                                    target=self.target, weights=self.resource_weights, depth=self.depth,
                                     solver=self.request_policy if echo is self.echo else None)
 
     def schedule_prediction(self, key=None):
