@@ -180,7 +180,10 @@ class TestDamage(unittest.TestCase):
                  if overlay.canvas.type(i) == "text"]
         for row in panel.results.values():
             self.assertIn(row.title, texts)
+            self.assertIn(row.crit, texts)
             self.assertIn(row.expected, texts)
+        self.assertEqual(panel.tree.heading("crit", "text"), "暴击伤害")
+        self.assertIn("暴击伤害", texts)
         positions = {overlay.canvas.itemcget(i, "text"): overlay.canvas.coords(i)[1]
                      for i in overlay.canvas.find_all() if overlay.canvas.type(i) == "text"}
         self.assertLess(positions[window.hint], positions["期望"])

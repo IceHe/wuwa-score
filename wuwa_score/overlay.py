@@ -315,12 +315,6 @@ class ScoreOverlay:
         filled = [row for row in rows if row]
         total = round(sum(row[2] for row in filled), 2)
         edge = size * 9
-        if damage:
-            normal = font.Font(root=canvas, font=body)
-            bold = font.Font(root=canvas, font=title)
-            value_width = max(bold.measure(row.expected) for row, _ in damage)
-            longest = max(normal.measure(row.title) for row, _ in damage)
-            edge = max(edge, min(width*.18, (longest+value_width+size*5.8)/2))
         left, right = x-edge, x+edge
         columns = (2, 7, 12.4, 16.25)
         panel = canvas.create_rectangle(left, y, right, y, fill=BACKGROUND, width=0)
@@ -328,12 +322,12 @@ class ScoreOverlay:
         if len(filled) == 5:
             grade, color = loadout_grade(total)
             for offset, value in zip(columns[1:], ("总分", f"{total:.2f}", grade)):
-                canvas.create_text(left+edge*offset/9, y+size, text=value, fill=color, font=title)
+                canvas.create_text(left+size*offset, y+size, text=value, fill=color, font=title)
         else:
             summary = f"{len(filled)}/5  小计 {total:.2f}"
             canvas.create_text(right-size*.7, y+size, text=summary, anchor="e", fill=MAIN_COLOR, font=title)
         for offset, label in zip(columns, ("COST", "主词条", "评分", "评级")):
-            canvas.create_text(left+edge*offset/9, y+size*2.75, text=label, fill=POTENTIAL_COLOR, font=body)
+            canvas.create_text(left+size*offset, y+size*2.75, text=label, fill=POTENTIAL_COLOR, font=body)
         for i, row in enumerate(rows):
             cy = y+size*(4.35+i*1.65)
             active = i == selected and len(filled) < 5
@@ -348,23 +342,34 @@ class ScoreOverlay:
                 cells = ("—", f"槽位{i+1}", "—", "—")
                 ink = POTENTIAL_COLOR
             for j, (offset, value) in enumerate(zip(columns, cells)):
-                canvas.create_text(left+edge*offset/9, cy, text=value, fill=ink if j == 3 or not row else WHITE,
+                canvas.create_text(left+size*offset, cy, text=value, fill=ink if j == 3 or not row else WHITE,
                                    font=title if row and j >= 2 else body)
         note_y = y+size*12.15
         note = canvas.create_text(x, note_y, anchor="n", text=hint, width=edge*2-size,
                                   justify="center", fill=STOP_COLOR if hint == "保存失败" else MAIN_COLOR, font=body)
         bottom = canvas.bbox(note)[3]+size//2
+        canvas.coords(panel, left, y, right, bottom)
         if damage:
+            # Keep the slot table stationary when results arrive or titles change.
+            normal = font.Font(root=canvas, font=body)
+            bold = font.Font(root=canvas, font=title)
+            longest = max(normal.measure(row.title) for row, _ in damage)
+            number = max(normal.measure("暴击伤害"),
+                         max(bold.measure(value) for row, _ in damage for value in (row.crit, row.expected)))
+            right = left + min(width*.42, max(size*26, longest+2*number+size*6.5))
+            table = canvas.create_rectangle(left, bottom, right, bottom, fill=BACKGROUND, width=0)
             canvas.create_line(left+size*.7, bottom, right-size*.7, bottom, fill="#34495D")
             note_y = bottom+size*.95
             label_x, value_x = left+size*3.45, right-size*.7
+            crit_x = value_x-number-size
+            canvas.create_text(crit_x, note_y, text="暴击伤害", anchor="e", fill=POTENTIAL_COLOR, font=body)
             canvas.create_text(left+size*.7, note_y, text="类型", anchor="w", fill=POTENTIAL_COLOR, font=body)
             canvas.create_text(label_x, note_y, text="技能 / 配队", anchor="w", fill=POTENTIAL_COLOR, font=body)
             canvas.create_text(value_x, note_y, text="期望", anchor="e", fill=POTENTIAL_COLOR, font=body)
             note_y += size*.8
             for i, (row, active) in enumerate(damage):
                 label = canvas.create_text(label_x, note_y, text=row.title, anchor="w", fill=WHITE,
-                                           font=body, width=value_x-label_x-value_width-size*.6)
+                                           font=body, width=max(size*3, crit_x-label_x-number-size*.8))
                 box = canvas.bbox(label)
                 line = max(size*1.65, box[3]-box[1]+size*.35)
                 cy = note_y + line/2
@@ -374,10 +379,10 @@ class ScoreOverlay:
                                                      fill="#214447" if active else "#1D3042", width=0)
                     canvas.tag_lower(stripe, label)
                 canvas.create_text(left+size*.7, cy, text=row.kind, anchor="w", fill=POTENTIAL_COLOR, font=body)
+                canvas.create_text(crit_x, cy, text=row.crit, anchor="e", fill=WHITE, font=title)
                 canvas.create_text(value_x, cy, text=row.expected, anchor="e", fill=MAIN_COLOR, font=title)
                 note_y += line
-            bottom = note_y + size*.35
-        canvas.coords(panel, left, y, right, bottom)
+            canvas.coords(table, left, bottom, right, note_y+size*.35)
 
     def hide(self):
         self.tuning_base = None

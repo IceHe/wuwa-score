@@ -47,7 +47,7 @@ class DamagePanel:
         self.scroll = ttk.Scrollbar(table, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=self.scroll_range)
         tree.grid(row=0, column=0, sticky="nsew")
-        for key, label, width in zip(tree["columns"], ("类型", "技能 / 配队", "暴击", "期望"), (3, 10, 5, 5)):
+        for key, label, width in zip(tree["columns"], ("类型", "技能 / 配队", "暴击伤害", "期望"), (3, 10, 5, 5)):
             tree.heading(key, text=label)
             tree.column(key, width=width * row_height, stretch=key == "title",
                         anchor="w" if key == "title" else "center")
