@@ -565,12 +565,12 @@ def calc_damage_4(
         attr.add_crit_rate(0.16, title, msg)
 
         # 巨阙灭迹专属buff(一链解锁,不在共鸣回路心识锁定技能列表内,不叠加基础心识锁定)
-        # 一链-清邪剑诀:每移除一层清邪剑诀使目标受到巨阙灭迹伤害提升4%,持续1秒
+        # 一链-清邪剑诀:每移除一层清邪剑诀使目标受到巨阙灭迹伤害提升4%,持续2秒
         ExorcisingSealNum = min(ExorcisingSealNum, 25)
         title = f"{role_name}-一链-清邪剑诀"
         value = 0.04 * ExorcisingSealNum
         msg = f"消耗{ExorcisingSealNum}层清邪剑诀使目标受到巨阙灭迹伤害提升{value * 100:.1f}%"
-        attr.add_dmg_bonus(value, title, msg)
+        attr.add_easy_damage(value, title, msg)
 
     if chain_num >= 4:
         title = f"{role_name}-四链"
@@ -807,6 +807,10 @@ damage_detail = [
     {
         "title": "天光云影沧澜兴",
         "func": lambda attr, role: calc_damage_5(attr, role),
+    },
+    {
+        "title": "重击·弦剑(满心识)",
+        "func": lambda attr, role: calc_damage_1(attr, role, MindlockNum=25),
     },
     {
         "title": "重击··昙体仙身(满心识)",

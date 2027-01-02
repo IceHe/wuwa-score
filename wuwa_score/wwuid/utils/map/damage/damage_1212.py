@@ -137,6 +137,20 @@ def calc_damage_1(
     return crit_damage, expected_damage
 
 
+def _liberation_attack(attr, chain_num, life, role_name):
+    """按小维口径，三链阴阳交错从万鬼同葬本次伤害开始生效。"""
+    if chain_num >= 3:
+        title = f"{role_name}-三链-阴阳交错"
+        value = min(2500, life / 1000 * 50)
+        msg = f"每1000生命上限获得50攻击,上限2500,当前{value:,.0f}点"
+        attr.add_atk_flat(value, title, msg)
+    else:
+        title = "共鸣回路-阳变阴合"
+        value = min(1800, life / 1000 * 36)
+        msg = f"每1000点生命上限获得36点攻击,上限1800,当前{value:,.0f}点"
+        attr.add_atk_flat(value, title, msg)
+
+
 def calc_damage_2(
     attr: DamageAttribute,
     role: RoleDetailData,
@@ -183,10 +197,7 @@ def calc_damage_2(
     msg = f"每1000点生命上限获得1.5%热熔伤害加成,上限75%,当前{value * 100:.1f}%"
     attr.add_dmg_bonus(value, title, msg)
 
-    title = "共鸣回路-阳变阴合"
-    value = min(1800, life / 1000 * 36)
-    msg = f"每1000点生命上限获得36点攻击,上限1800,当前{value:,.0f}点"
-    attr.add_atk_flat(value, title, msg)
+    _liberation_attack(attr, chain_num, life, role_name)
 
     if isGroup:
         title = "变奏技能-祸兮福兮"
@@ -297,16 +308,7 @@ def calc_damage_3(
     msg = f"每1000点生命上限获得1.5%热熔伤害加成,上限75%,当前{value * 100:.1f}%"
     attr.add_dmg_bonus(value, title, msg)
 
-    if chain_num >= 3:
-        title = f"{role_name}-三链-阴阳相生"
-        value = min(2500, life / 1000 * 50)
-        msg = f"施放共鸣解放后,每1k生命上限获得50攻击,上限2500,当前{value:,.0f}点"
-        attr.add_atk_flat(value, title, msg)
-    else:
-        title = "共鸣回路-阳变阴合"
-        value = min(1800, life / 1000 * 36)
-        msg = f"每1000点生命上限获得36点攻击,上限1800,当前{value:,.0f}点"
-        attr.add_atk_flat(value, title, msg)
+    _liberation_attack(attr, chain_num, life, role_name)
 
     if isGroup:
         title = "变奏技能-祸兮福兮"

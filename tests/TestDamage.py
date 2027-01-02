@@ -41,6 +41,25 @@ class TestDamage(unittest.TestCase):
         switched = (request.pieces[1], request.pieces[0], *request.pieces[2:])
         self.assertEqual(calculate(replace(request, pieces=switched))[2].expected, "44,972")
 
+    def test_jingran_liberation_chain_threshold(self):
+        request = prepare(sample("1212"))[0]
+        for chain, expected in [(0, "56,600"), (2, "56,600"), (3, "65,203"), (6, "102,601")]:
+            rows = {row.title: row.crit for row in calculate(replace(request, chain=chain))}
+            self.assertEqual(rows["共鸣解放·万鬼同葬"], expected, chain)
+            if chain in (2, 3):
+                self.assertEqual(rows["共鸣技能·往生送"], "36,022")
+
+    def test_qingxiao_mindlock_and_seals(self):
+        request = prepare(sample("1413"))[0]
+        rows = {row.title: row.crit for row in calculate(request)}
+        self.assertEqual(rows["重击·弦剑(满心识)"], "54,761")
+        self.assertFalse(any("巨阙灭迹" in title for title in rows))
+        rows = {row.title: row.crit for row in calculate(replace(request, chain=3))}
+        self.assertEqual(rows["重击·弦剑"], "68,760")
+        self.assertEqual(rows["重击·弦剑(满心识)"], "93,737")
+        self.assertEqual(rows["巨阙灭迹(满)[1]"], "22,230")
+        self.assertEqual(rows["巨阙灭迹(满)[25]"], "42,749")
+
     def test_special_weapons(self):
         for role, name, first, fifth in (("1110", "栖霞饮露", "44,518", "48,050"),
                                          ("1213", "魇欲", "301,499", "358,249"),
