@@ -11,6 +11,14 @@ from .scoring import current_points, role_for_equipped_names, template_for_role_
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 
 
+def loadout_role(echo):
+    # Only a highlighted slot with 卸下 can override a missed roster change.
+    # Never write this override back to the shared single-Echo tracker.
+    if echo.equipped_slot in range(5) and not echo.review:
+        return role_for_equipped_names(echo.equipped_names) or echo.context_role_id
+    return echo.context_role_id
+
+
 @dataclass
 class Loadout:
     role: str = ""
@@ -32,12 +40,9 @@ class Loadout:
         slot = echo.equipped_slot
         if slot not in range(5) or not echo.main_rows:
             return "请点击左侧已装配的声骸"
-        wearer = role_for_equipped_names(echo.equipped_names)
-        role = echo.context_role_id or wearer
+        role = loadout_role(echo)
         if not role or not template_for_role_id(role):
             return "请返回共鸣者页确认角色"
-        if wearer and role != wearer:
-            return "装配者与当前角色不符，未收录"
         if self.role and role != self.role:
             return "角色不一致，未收录"
         template = self.template or manual or template_for_role_id(role)
@@ -141,7 +146,7 @@ class LoadoutWindow:
             self.data.slots[source.equipped_slot]["name"] = echo.echo_name
         else:
             manual = None if self.owner.auto_match else self.owner.manual_template
-            role = echo.context_role_id or role_for_equipped_names(echo.equipped_names)
+            role = loadout_role(echo)
             if not self.live or (role and role != self.data.role):
                 # Fast transitions can skip the roster. Validate the first worn
                 # Echo before discarding progress, including wearer and slot.

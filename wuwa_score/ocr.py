@@ -459,7 +459,7 @@ class EchoReader:
                 # The highlight stays on the slot even while previewing a replacement.
                 if any(box.text in {"卸下", "卸下声骸"} for box in boxes):
                     slot = equipped_slot(image.crop(slot_bounds(width, height)))
-                self.resonator.open_slot(self.equipped_names, image, _selected_card, worn=slot is not None)
+                self.resonator.open_slot(self.equipped_names, image, _selected_card)
             return replace(echo, equipped_slot=slot, comparison_left=left, comparison_pending=side == "right" and left is None,
                            equipped_names=self.equipped_names, context_role_id=self.resonator.slot_role)
         self.equipped_names = ()
