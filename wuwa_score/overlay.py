@@ -305,7 +305,7 @@ class ScoreOverlay:
             self.drawn = None
             self._track_score(None, None, None)
 
-    def _paint_loadout(self, width, height, name, rows, selected, hint, limits):
+    def _paint_loadout(self, width, height, name, rows, selected, hint, limits, damage=None):
         canvas = self.canvas
         canvas.delete("all")
         size = max(11, min(26, round(height * .018)))
@@ -344,7 +344,20 @@ class ScoreOverlay:
             for j, (offset, value) in enumerate(zip(columns, cells)):
                 canvas.create_text(left+size*offset, cy, text=value, fill=ink if j == 3 or not row else WHITE,
                                    font=title if row and j >= 2 else body)
-        note = canvas.create_text(x, y+size*12.15, anchor="n", text=hint, width=edge*2-size,
+        note_y = y+size*12.15
+        if damage:
+            from tkinter.font import Font
+            label, value = damage
+            font = Font(root=canvas, font=body)
+            available = 16*size - Font(root=canvas, font=title).measure(value)
+            if font.measure(label) > available:
+                while label and font.measure(label + "…") > available:
+                    label = label[:-1]
+                label += "…"
+            canvas.create_text(left+size*.7, note_y+.25*size, anchor="w", text=label, fill=WHITE, font=body)
+            canvas.create_text(right-size*.7, note_y+.25*size, anchor="e", text=value, fill=MAIN_COLOR, font=title)
+            note_y += size*1.4
+        note = canvas.create_text(x, note_y, anchor="n", text=hint, width=edge*2-size,
                                   justify="center", fill=STOP_COLOR if hint == "保存失败" else MAIN_COLOR, font=body)
         canvas.coords(panel, left, y, right, canvas.bbox(note)[3]+size//2)
 
@@ -567,7 +580,8 @@ class ScoreOverlay:
                 if total <= available - 4:
                     x = center - total // 2
                     mid = y + self.text_font.metrics("linespace") // 2
-                    self.canvas.create_text(x, mid, text=name, anchor="w", fill=MAIN_COLOR, font=self.text_font)
+                    self.canvas.create_text(x if suffix else center, mid, text=name,
+                                            anchor="w" if suffix else "center", fill=MAIN_COLOR, font=self.text_font)
                     if suffix:
                         self.canvas.create_text(x + name_width, mid, text=suffix, anchor="w",
                                                 fill=TEMPLATE_COLOR, font=self.summary_font)

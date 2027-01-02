@@ -5,6 +5,8 @@ root = Path(SPECPATH).parent
 assets = root / "wuwa_score"
 datas = [(str(root / name), ".") for name in (".release-version", "LICENSE.txt", "NOTICE.md")]
 datas += [(str(assets / ext), "wuwa_score") for ext in ("*.ico", "*.png", "*.npz", "templates.json")]
+datas += [(str(assets / "wwuid" / pattern), "wuwa_score/wwuid") for pattern in ("*.json", "LICENSE.txt")]
+datas += [(str(assets / "wwuid/utils/*.json"), "wuwa_score/wwuid/utils")]
 binaries = []
 hiddenimports = []
 for package in ("onnxocr", "openvino", "onnxruntime"):

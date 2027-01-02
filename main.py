@@ -1,5 +1,9 @@
 """Run wuwa-score directly from its source directory."""
 
+if __name__ == "__main__":
+    import multiprocessing
+    multiprocessing.freeze_support()
+
 import argparse
 from contextlib import redirect_stdout
 from dataclasses import asdict, replace
@@ -131,6 +135,10 @@ if __name__ == "__main__":
         from wuwa_score.app import ROOT, ScoreWindow
         from wuwa_score.build_info import package_version
         from wuwa_score.ocr import EchoReader
+        from wuwa_score.damage import catalog
+        from wuwa_score.damage_engine import DETAILS
+        if set(catalog()["roles"]) != set(DETAILS):
+            raise RuntimeError("Incomplete damage modules")
         from wuwa_score.resonator import portrait_fingerprints, _icons
         import onnxruntime
         import tkinter as tk

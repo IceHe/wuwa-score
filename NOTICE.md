@@ -17,3 +17,9 @@ XutheringWavesUID 由 Loping151、tyql688 及其他贡献者维护。主仓库�
 `wuwa_score/templates.json` 由独立的 XW-UID 资源仓库中的角色权重与条件文件生成，快照内记录了资源仓库的地址和提交号。该资源提交未附独立许可证，权重数据的具体分发许可需另向资源权利人确认。 [XW-UID 资源仓库](https://cnb.cool/loping151/XutheringWavesUID-Resources) · [模板快照](wuwa_score/templates.json)
 
 `wuwa_score/echo_portrait_fingerprints.npz` 由同一资源仓库的 `role_head_*.png` 提取局部纹理特征生成，用于识别选中的共鸣者。数据文件记录来源提交号。 [生成脚本](scripts/build_echo_portrait_fingerprints.py)
+
+## WutheringWavesUID 3.0
+
+整套识别的伤害模拟采用 MoonShadow1976、tyql688 及 WutheringWavesUID 贡献者的 [WutheringWavesUID 源码与数据](https://github.com/MoonShadow1976/WutheringWavesUID/tree/982e42a36205a20d32f7d2e4e1ae78e55defa08e)。上游代码按 GPL-3.0-or-later 授权，许可全文见 [wuwa_score/wwuid/LICENSE.txt](wuwa_score/wwuid/LICENSE.txt)。上游 README 提示仅供学习、请勿商用。游戏名称和数据等内容的权利归相关权利人所有。
+
+2027-01-02，wuwa-score 贡献者将计算子集适配为本地模块，移除 Bot 集成，精简数据模型和等级表，改用静态模块注册、标准库日志、JSON 和受限算术求值。可在源码目录使用 `python scripts/import_damage_engine.py <上游固定版本检出目录>` 重新生成该子集。原项目的声骸评分模板仍来自 XW-UID。

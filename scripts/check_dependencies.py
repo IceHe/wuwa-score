@@ -7,6 +7,7 @@ import sysconfig
 
 
 MODULES = {
+    "pydantic": "pydantic",
     "onnxocr-ppocrv6": "onnxocr",
     "onnxruntime-directml": "onnxruntime",
     "opencv-python-headless": "cv2",

@@ -1,0 +1,119 @@
+"""Lightweight loadout validation. The calculator is imported only by the worker."""
+from dataclasses import dataclass
+from functools import lru_cache
+import json
+from pathlib import Path
+import re
+
+
+@lru_cache(maxsize=1)
+def catalog():
+    return json.loads(Path(__file__).with_name("wwuid").joinpath("catalog.json").read_bytes())
+
+
+@lru_cache(maxsize=100)
+def weapon_options(role):
+    db = catalog()
+    if role not in db["roles"]:
+        return ()
+    name, kind = db["roles"][role]
+    preferred = db["signature"].get("风主" if name == "漂泊者·气动" else name)
+    standard = str(21000015 + 10000 * kind)
+    choices = [(key, label, stars) for key, (label, group, stars) in db["weapons"].items() if group == kind]
+    choices.sort(key=lambda item: (item[1] != preferred, item[0] != standard, -item[2], -int(item[0])))
+    return tuple((key, label) for key, label, _ in choices)
+
+
+@dataclass(frozen=True)
+class Settings:
+    weapon: str = ""
+    rank: int = 1
+    chain: int = 0
+    selection: str = ""
+
+    @classmethod
+    def restore(cls, record):
+        if not isinstance(record, dict):
+            return cls()
+
+        def number(key, low, high):
+            value = record.get(key)
+            return value if type(value) is int and low <= value <= high else low
+
+        return cls(str(record.get("weapon", "")), number("rank", 1, 5), number("chain", 0, 6),
+                   str(record.get("selection", "")))
+
+
+@dataclass(frozen=True)
+class Request:
+    role: str
+    weapon: str
+    rank: int
+    chain: int
+    pieces: tuple
+
+
+def _prop(text):
+    name, value = text.rsplit(" ", 1)
+    if name in ("普攻", "重击", "共鸣技能", "共鸣解放"):
+        name += "伤害加成"
+    value = value.lstrip("+.·。")
+    if re.fullmatch(r"\d{1,3}(,\d{3})+", value):
+        value = value.replace(",", "")
+    value = value.replace(",", ".")
+    if not re.fullmatch(r"\d+(?:\.\d+)?%?", value):
+        raise ValueError("Invalid stat")
+    return name.rstrip("%"), value
+
+
+@lru_cache(maxsize=1)
+def _echo_index():
+    return {(label.replace("·", ""), cost, int(group)): (int(key), label)
+            for key, (label, cost, sets) in catalog()["echoes"].items() for group in sets}
+
+
+def _piece(item):
+    db = catalog()
+    name = item["name"].replace("·", "")
+    group = item["set"]
+    group_id = db["sets"][group]
+    cost = item["cost"]
+    key, label = _echo_index()[name, cost, group_id]
+    main = (_prop(item["main"]), _prop(item["secondary"]))
+    return key, label, cost, group_id, group, main, tuple(map(_prop, item["stats"]))
+
+
+def prepare(data):
+    options = weapon_options(data.role)
+    if not options:
+        return None, "当前角色暂无伤害数据" if data.role else "等待识别角色"
+    pieces, pending = [], []
+    for i in range(5):
+        try:
+            pieces.append(_piece(data.slots[i]))
+        except (KeyError, TypeError, AttributeError, ValueError):
+            pending.append(str(i + 1))
+    if pending:
+        return None, "待补录槽位 " + "、".join(pending) + "  ·  请点开声骸详情"
+    if sum(p[2] for p in pieces) > 12:
+        return None, "COST 超限，请核对槽位"
+    settings = data.damage
+    weapon = settings.weapon if settings.weapon in dict(options) else options[0][0]
+    return Request(data.role, weapon, settings.rank, settings.chain, tuple(pieces)), ""
+
+
+@dataclass(frozen=True)
+class Result:
+    title: str
+    crit: str
+    expected: str
+    team: bool
+
+    @property
+    def key(self):
+        return ("team:" if self.team else "solo:") + self.title
+
+
+def calculate(request):
+    from .damage_engine import run
+    return run(request)

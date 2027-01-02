@@ -1,5 +1,5 @@
 """Collect one confirmed equipped Echo per slot, using a single scoring template."""
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 import json
@@ -8,6 +8,8 @@ import tkinter as tk
 from tempfile import TemporaryDirectory
 from tkinter import ttk
 
+from .damage import Settings
+from .damage_panel import DamagePanel
 from .convene import _player_id
 from .overlay import loadout_grade, score_grade
 from .scoring import current_points, role_for_equipped_names, template_for_role_id
@@ -28,6 +30,7 @@ class Loadout:
     template: str = ""
     slots: dict = field(default_factory=dict)
     saved: str = ""
+    damage: Settings = field(default_factory=Settings)
 
     @property
     def total(self):
@@ -62,6 +65,12 @@ class Loadout:
         previous = self.slots.get(slot, {})
         same = all(previous.get(key) == value for key, value in item.items())
         item["name"] = echo.echo_name or (previous.get("name", "") if same else "")
+        same = same and previous.get("name") == item["name"]
+        item["set"] = echo.set_name or (previous.get("set", "") if same else "")
+        item["secondary"] = previous.get("secondary", "") if same else ""
+        if len(echo.main_rows) == 2:
+            fixed = echo.main_rows[1]
+            item["secondary"] = fixed.stat_name + " " + fixed.value_text
         self.slots[slot] = item
         return ""
 
@@ -75,18 +84,26 @@ class Loadout:
                     or not isinstance(item.get("main"), str) or not isinstance(item.get("name"), str)
                     or not isinstance(item.get("points"), (int, float)) or not isinstance(item.get("stats"), list)):
                 raise ValueError("Invalid saved Echo")
-        return cls(role, record["template"], slots, record["saved"])
+        return cls(role, record["template"], slots, record["saved"], Settings.restore(record.get("damage")))
 
-    def save(self, path):
+    def save(self, path, *, settings_only=False):
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
         records = read_records(path)
-        records[self.role] = dict(template=self.template, saved=stamp, slots=[self.slots.get(i) for i in range(5)])
+        if settings_only:
+            record = records.setdefault(self.role, dict(template=self.template, saved="", slots=[None]*5))
+            if not isinstance(record, dict):
+                raise ValueError("Invalid role record")
+            record["damage"] = asdict(self.damage)
+        else:
+            records[self.role] = dict(template=self.template, saved=stamp, damage=asdict(self.damage),
+                                      slots=[self.slots.get(i) for i in range(5)])
         path.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=path.parent) as directory:
             temp = Path(directory) / path.name
             temp.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
             temp.replace(path)
-        self.saved = stamp
+        if not settings_only:
+            self.saved = stamp
 
 
 def read_records(path):
@@ -115,7 +132,7 @@ class LoadoutWindow:
         bar.pack(fill="x")
         self.title = tk.Label(bar, bg=BG, fg=TEXT, font=(FONT, 13, "bold"))
         self.title.pack(side="left")
-        self.history = ttk.Combobox(bar, state="readonly", width=18, postcommand=self.list_saved)
+        self.history = ttk.Combobox(bar, style="Score.TCombobox", state="readonly", width=18, postcommand=self.list_saved)
         self.history.set("查看已保存角色")
         self.history.bind("<<ComboboxSelected>>", self.show_saved)
         self.history.pack(side="right")
@@ -142,8 +159,9 @@ class LoadoutWindow:
                 cells.append(cell)
             if i:
                 self.rows.append(cells)
-        self.note = tk.Label(body, bg=BG, fg=MUTED, font=(FONT, 10), justify="left", anchor="w", height=2)
-        self.note.pack(fill="x", pady=(12, 0))
+        self.damage_panel = DamagePanel(self, body)
+        self.note = tk.Label(body, bg=BG, fg=MUTED, font=(FONT, 10), justify="left", anchor="w", height=1)
+        self.note.pack(fill="x", pady=(4, 0))
         self.start()
 
     def set_account(self, account):
@@ -165,7 +183,7 @@ class LoadoutWindow:
         self.last_echo = None
         self.selected = None
         self.dirty = False
-        self.data = Loadout(role=role)
+        self.data = Loadout(role=role, template=(template_for_role_id(role) or "") if role else "")
         self.hint = "请打开共鸣者的声骸页" if not role else "请点击左侧已装配的声骸"
         if not self.account:
             self.hint = "等待识别右下角特征码"
@@ -174,7 +192,8 @@ class LoadoutWindow:
                 record = read_records(self.path).get(role)
                 if record:
                     self.data = Loadout.restore(role, record)
-                    self.hint = "已载入存档 · 点击槽位更新"
+                    if self.data.slots:
+                        self.hint = "已载入存档 · 点击槽位更新"
             except (ValueError, OSError, KeyError, TypeError):
                 self.hint = "读取记录失败"
         self.refresh()
@@ -187,12 +206,14 @@ class LoadoutWindow:
         if not self.account:
             return
         if source is not None:
-            if not self.live or source is not self.last_echo or not echo.echo_name:
+            if not self.live or source is not self.last_echo:
                 return
             item = self.data.slots[source.equipped_slot]
-            if item["name"] == echo.echo_name:
+            name = echo.echo_name or item["name"]
+            group = echo.set_name or (item.get("set", "") if name == item["name"] else "")
+            if (item["name"], item.get("set")) == (name, group):
                 return
-            item["name"] = echo.echo_name
+            item.update(name=name, set=group)
         else:
             role = loadout_role(echo)
             if not role or not template_for_role_id(role):
@@ -229,11 +250,20 @@ class LoadoutWindow:
                 self.hint = "保存失败，请检查本地缓存文件"
         self.refresh()
 
+    def save_settings(self):
+        if not self.account or not self.data.role:
+            return
+        try:
+            self.data.save(self.path, settings_only=True)
+        except (ValueError, OSError):
+            logging.exception("Cannot save damage settings")
+            self.note.config(text="伤害设置保存失败，请检查本地缓存文件")
+
     def list_saved(self):
         if not self.account:
             return
         try:
-            self.keys = list(read_records(self.path))
+            self.keys = [key for key, record in read_records(self.path).items() if isinstance(record, dict) and record.get("saved")]
             labels = [template_for_role_id(role) or role for role in self.keys]
             self.history["values"] = labels
             if not labels:
@@ -272,11 +302,12 @@ class LoadoutWindow:
             if item:
                 level, ink = score_grade(item["points"], self.owner.limits)
                 values = (i+1, item["cost"], item["name"] or f"已收录 · {len(item['stats'])} 词条",
-                          item["main"], f"{item['points']:.2f}", level)
+                          item["main"].replace("% ", " "), f"{item['points']:.2f}", level)
             for j, (cell, value) in enumerate(zip(cells, values)):
                 cell.config(text=value, fg=(ink if j == 5 else ACCENT if j == 4 else TEXT) if item else MUTED)
         note = self.hint or "还缺槽位 " + data.missing
-        self.note.config(text=note + "\n按 UID 和角色自动保存。点击已装配声骸，仅更新当前槽位。")
+        self.note.config(text=note)
+        self.damage_panel.refresh()
 
     def overlay_state(self, analyzing):
         data = self.data
@@ -286,7 +317,9 @@ class LoadoutWindow:
         hint = self.hint or "还缺槽位 " + data.missing
         if analyzing and self.account and self.live:
             hint = "正在识别…"
-        return name, rows, self.selected, hint, self.owner.limits
+        result = self.damage_panel.selected
+        damage = (result.title, result.expected) if result else None
+        return name, rows, self.selected, hint, self.owner.limits, damage
 
     def close(self):
         self.window.destroy()
