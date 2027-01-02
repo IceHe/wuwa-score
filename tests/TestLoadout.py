@@ -70,14 +70,14 @@ class TestLoadout(unittest.TestCase):
     def test_collect_once_per_slot_and_one_role(self):
         data = Loadout()
         for slot in (2, 2, 1, 0):
-            self.assertFalse(data.collect(sample(slot), "安娜"))
+            self.assertFalse(data.collect(sample(slot)))
         self.assertEqual(len(data.slots), 3)
         for changes in (dict(context_role_id="1511"), dict(review="复核中"), dict(equipped_slot=None),
                         dict(equipped_names=("露西",)), dict(cost=4)):
             self.assertTrue(data.collect(replace(sample(3), **changes)))
         for slot in (4, 3):
             self.assertFalse(data.collect(sample(slot)))
-        self.assertEqual(data.total, round(sum(current_points("安娜", sample(i)) for i in range(5)), 2))
+        self.assertEqual(data.total, round(sum(current_points("锁暝", sample(i)) for i in range(5)), 2))
 
     def test_xwuid_loadout_grades(self):
         for score, label in ((119.99, "C"), (120, "B"), (150, "A"), (175, "S"), (184.32, "S"),
@@ -89,7 +89,7 @@ class TestLoadout(unittest.TestCase):
         root.withdraw()
         self.addCleanup(root.destroy)
         owner = SimpleNamespace(root=root, limits=DEFAULT_LIMITS, auto_match=True, topmost=tk.BooleanVar(value=False),
-                                rescan=Mock(), refresh_overlay=Mock())
+                                rescan=Mock(), close_loadout=Mock())
         path = Path(self.enterContext(TemporaryDirectory())) / "loadouts.json"
         return LoadoutWindow(owner, path)
 

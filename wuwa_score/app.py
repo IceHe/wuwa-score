@@ -839,6 +839,9 @@ class ScoreWindow:
         dialog.grab_set()
 
     def select_template(self, name):
+        if self.loadout is not None:
+            self.selector.display_active(self.template_selection)
+            return
         self.auto_match = self.saved_auto_match = name == AUTO_TEMPLATE
         self.last_confirmed_template = None
         self.missing_query = ""
@@ -1205,8 +1208,14 @@ class ScoreWindow:
         self.root.after(16 if self.quick_polls else 60, self.poll)
 
     @property
+    def effective_auto_match(self):
+        return self.loadout is not None or self.auto_match
+
+    @property
     def template_selection(self):
-        if not self.auto_match:
+        if self.loadout is not None:
+            return "自动匹配 · 角色声骸总分"
+        if not self.effective_auto_match:
             return self.active_template
         if self.set_matched_template:
             return f"{AUTO_TEMPLATE} · {self.set_matched_template}"
@@ -1216,7 +1225,7 @@ class ScoreWindow:
 
     @property
     def overlay_template(self):
-        if self.auto_match:
+        if self.effective_auto_match:
             matched = self.set_matched_template or self.role_matched_template
             return f"{matched} (自动匹配)" if matched else self.active_template
         return self.active_template + " (指定)"
@@ -1321,7 +1330,7 @@ class ScoreWindow:
                 enriched = replace(source, echo_name=name or source.echo_name, set_name=group or source.set_name)
                 if source is not current:
                     if not current or not same_tuning_echo(enriched, current):
-                        if self.auto_match and self.echo:
+                        if self.effective_auto_match and self.echo:
                             self.render()
                             self.refresh_overlay()
                         return
@@ -1340,12 +1349,12 @@ class ScoreWindow:
                         self.loadout.observe(enriched, source=source)
                     self.echo_name.set(enriched.echo_name)
                     self.set_name.set(enriched.set_name)
-                    if self.auto_match and not enriched.automatic_template:
+                    if self.effective_auto_match and not enriched.automatic_template:
                         self.render()
                         self.refresh_overlay()
                     elif self.analysis:
                         self.analysis.refresh()
-            elif relevant and self.echo and self.auto_match:
+            elif relevant and self.echo and self.effective_auto_match:
                 self.render()
                 self.refresh_overlay()
         if self.detail_due and monotonic() >= self.detail_due and self.roll_due is None:
@@ -1366,9 +1375,18 @@ class ScoreWindow:
     def open_loadout(self):
         if self.loadout is None:
             self.loadout = LoadoutWindow(self, TEMPLATE_PREFERENCES.with_name("loadouts.json"))
+            self.selector.state(["disabled"])
+            self.render()
+            self.refresh_overlay()
         else:
             self.loadout.window.deiconify()
             self.loadout.window.lift()
+
+    def close_loadout(self):
+        self.loadout = None
+        self.selector.state(["!disabled"])
+        self.render()
+        self.refresh_overlay()
 
     def open_analysis(self):
         if self.analysis is None:
@@ -1392,7 +1410,7 @@ class ScoreWindow:
         self.left_score = self.pinned_score = None
         self.role_matched_template = self.set_matched_template = None
         if self.echo is None:
-            if self.auto_match:
+            if self.effective_auto_match:
                 self.set_matched_template = self.last_confirmed_template
                 self.active_template = self.last_confirmed_template or default_template()
             else:
@@ -1506,7 +1524,7 @@ class ScoreWindow:
             return
 
         echo = self.echo
-        if self.auto_match:
+        if self.effective_auto_match:
             matched = echo.automatic_template
             if not echo.review:
                 self.role_matched_template = matched

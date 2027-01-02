@@ -31,6 +31,26 @@ class TestTemplatePreferences(unittest.TestCase):
         self.path = Path(directory) / "cache" / "score-preferences.json"
         self.enterContext(patch.object(app, "TEMPLATE_PREFERENCES", self.path))
 
+    def test_loadout_temporarily_overrides_manual_template(self):
+        with score_window() as window:
+            window.select_template("安娜")
+            before = self.path.read_bytes()
+            window.open_loadout()
+            self.assertTrue(window.effective_auto_match)
+            self.assertTrue(window.selector.instate(["disabled"]))
+            self.assertEqual(window.selector.get(), "自动匹配 · 角色声骸总分")
+            window.select_template("自动匹配")
+            for role, name in (("1312", "锁暝"), ("1511", "露西")):
+                echo = Echo(3, (StatRow("攻击", 100, "100"),), (),
+                            context_role_id=role, equipped_slot=0)
+                window.loadout.observe(echo)
+                self.assertEqual(window.loadout.data.template, name)
+            window.loadout.close()
+            self.assertFalse(window.effective_auto_match)
+            self.assertFalse(window.selector.instate(["disabled"]))
+            self.assertEqual(window.selector.get(), "安娜")
+            self.assertEqual(self.path.read_bytes(), before)
+
     def test_restore_on_secondary_and_reset_when_outside_work_area(self):
         primary = (0, 0, 1920, 1040)
         secondary = (-1600, -200, 0, 700)

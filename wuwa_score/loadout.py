@@ -34,7 +34,7 @@ class Loadout:
     def missing(self):
         return "、".join(str(i + 1) for i in range(5) if i not in self.slots)
 
-    def collect(self, echo, manual=None):
+    def collect(self, echo):
         if echo.review:
             return "正在复核词条"
         slot = echo.equipped_slot
@@ -45,7 +45,7 @@ class Loadout:
             return "请返回共鸣者页确认角色"
         if self.role and role != self.role:
             return "角色不一致，未收录"
-        template = self.template or manual or template_for_role_id(role)
+        template = self.template or template_for_role_id(role)
         points = current_points(template, echo)
         if points is None:
             return "当前模板无法评分"
@@ -145,13 +145,12 @@ class LoadoutWindow:
                 return
             self.data.slots[source.equipped_slot]["name"] = echo.echo_name
         else:
-            manual = None if self.owner.auto_match else self.owner.manual_template
             role = loadout_role(echo)
             if not self.live or (role and role != self.data.role):
                 # Fast transitions can skip the roster. Validate the first worn
                 # Echo before discarding progress, including wearer and slot.
                 candidate = Loadout()
-                if candidate.collect(echo, manual):
+                if candidate.collect(echo):
                     return
                 self.start(candidate.role)
                 self.data = candidate
@@ -159,7 +158,7 @@ class LoadoutWindow:
             elif len(self.data.slots) == 5:
                 return
             else:
-                self.hint = self.data.collect(echo, manual)
+                self.hint = self.data.collect(echo)
             self.last_echo = None if self.hint else echo
             self.selected = None if self.hint else echo.equipped_slot
         if len(self.data.slots) == 5:
@@ -226,6 +225,5 @@ class LoadoutWindow:
         return name, rows, self.selected, hint, self.owner.limits
 
     def close(self):
-        self.owner.loadout = None
         self.window.destroy()
-        self.owner.refresh_overlay()
+        self.owner.close_loadout()
