@@ -46,7 +46,7 @@ jobs:
         run: |
           git archive --format=zip --prefix="${PACKAGE_NAME}/" \
             --output="${PACKAGE_NAME}.zip" HEAD -- \
-            LICENSE.txt NOTICE.md README.md docs install.cmd main.py requirements.txt scripts start.cmd wuwa_score
+            LICENSE.txt NOTICE.md README.md docs install.cmd main.py requirements.txt scripts start.cmd 启动.cmd wuwa_score
           mkdir "${PACKAGE_NAME}"
           printf 'v%s\n' "$RELEASE_VERSION" > "${PACKAGE_NAME}/.release-version"
           zip -q "${PACKAGE_NAME}.zip" "${PACKAGE_NAME}/.release-version"
@@ -59,4 +59,4 @@ jobs:
           gh release create "v${RELEASE_VERSION}" "${PACKAGE_NAME}.zip" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "wuwa-score ${RELEASE_VERSION}" \
             --latest \
-            --generate-notes --notes "下载 Assets 下的 ${PACKAGE_NAME}.zip，解压后双击 install.cmd 安装，再双击 start.cmd 启动。"
+            --generate-notes --notes "下载 Assets 下的 ${PACKAGE_NAME}.zip，解压后双击 启动.cmd 或 start.cmd，首次启动自动安装依赖。"

@@ -4,7 +4,7 @@
 
 ## 安装脚本与运行环境
 
-`install.cmd` 调用 Windows PowerShell 运行 `scripts/install.ps1`。脚本以自身所在 `scripts` 目录的上一级作为项目根目录，可以从任意工作目录调用。
+`启动.cmd` 转调 `start.cmd`，两者与软件重启共用 `scripts/run.cmd`。启动时通过 `scripts/check_dependencies.py` 在本地核对 Python、Tk、依赖版本、条件依赖及关键模块。缺少环境、检查失败或存在更新标记时，通过 `install.cmd` 调用 Windows PowerShell 运行 `scripts/install.ps1`，成功复检后才清除标记并启动。脚本以自身所在 `scripts` 目录的上一级作为项目根目录，可以从任意工作目录调用。
 
 脚本优先复用可用的 `.venv`。全新安装时从 Python 官网下载 64 位 Python 3.14，核验 SHA-256 后解压到项目的 `.runtime`，再创建 `.venv` 并安装依赖。现有虚拟环境无法使用时，脚本会先保留副本，再新建环境。脚本也会处理与新版 OCR 包共用模块目录的旧版 PP-OCRv5 依赖。
 
@@ -96,7 +96,7 @@ gh workflow run release.yml --ref main
 
 打包前，工作流会校验内置权重和条件是否与上游一致。如果有差异，先运行模板更新脚本，提交并推送生成的快照，再重新启动发布。
 
-工作流为所选提交创建标签（如 `v2026.11.26`），并在 Release 的「Assets」下附上 `wuwa-score-v2026.11.26-windows-x64.zip`。推送代码或标签均不会触发发布。目标电脑解压后仍需运行 `install.cmd` 联网安装依赖。
+工作流为所选提交创建标签（如 `v2026.11.26`），并在 Release 的「Assets」下附上 `wuwa-score-v2026.11.26-windows-x64.zip`。推送代码或标签均不会触发发布。目标电脑解压后双击 `启动.cmd` 或 `start.cmd`，首次启动自动联网安装依赖。
 
 ## 调谐策略测算
 

@@ -59,7 +59,7 @@ class TestProgramUpdate(unittest.TestCase):
                 self.assertTrue(url.endswith(f"/archive/{head}.zip"))
                 with ZipFile(destination, "w") as archive:
                     for path in ("main.py", "requirements.txt", "scripts/install.ps1",
-                                 "scripts/run.cmd", "wuwa_score/app.py", "start.cmd",
+                                 "scripts/run.cmd", "wuwa_score/app.py", "start.cmd", "启动.cmd",
                                  "cache/live-templates.json", ".runtime/python.exe"):
                         archive.writestr(f"{name}/{path}", b"updated")
 
@@ -67,6 +67,7 @@ class TestProgramUpdate(unittest.TestCase):
                 self.assertTrue(update_program.update_package(root))
                 self.assertFalse(update_program.update_package(root))
 
+            self.assertEqual((root / "启动.cmd").read_bytes(), b"updated")
             self.assertEqual((root / "requirements.txt").read_bytes(), b"updated")
             self.assertEqual(build_label(root), "v2026.11.28+3 · aaaaaaaa")
             self.assertEqual((root / update_program.COMMIT_FILE).read_text().strip(), head)

@@ -20,7 +20,7 @@ REPO_URL = "https://github.com/IceHe/wuwa-score"
 REPO_API = "https://api.github.com/repos/IceHe/wuwa-score"
 COMMIT_FILE = Path("wuwa_score/_build_commit.txt")
 PROGRAM_FILES = {"LICENSE.txt", "NOTICE.md", "README.md", "install.cmd", "main.py",
-                 "requirements.txt", "start.cmd"}
+                 "requirements.txt", "start.cmd", "启动.cmd"}
 PROGRAM_DIRS = {"docs", "scripts", "wuwa_score"}
 VERSION_FILE = ".release-version"
 DEPENDENCIES_PENDING = Path(".runtime") / "update-dependencies"

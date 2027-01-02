@@ -1,4 +1,4 @@
-# Requires Windows PowerShell 5.1 or later.
+﻿# Requires Windows PowerShell 5.1 or later.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -90,6 +90,7 @@ function Invoke-CheckedPython([string[]]$Arguments) {
 }
 
 $lock = $null
+$logging = $false
 Push-Location -LiteralPath $project
 try {
     $architecture = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
@@ -103,6 +104,14 @@ try {
         throw 'Another wuwa-score installation is running in this folder.'
     }
 
+    try {
+        [void](New-Item -ItemType Directory -Path (Join-Path $project 'cache') -Force)
+        Start-Transcript -LiteralPath (Join-Path $project 'cache\startup.log') -Force | Out-Null
+        $logging = $true
+    } catch {
+        Write-Warning "Cannot write startup log: $($_.Exception.Message)"
+    }
+    Write-Host '正在准备 wuwa-score 运行环境，首次安装或补装依赖时请保持联网。'
     if ((Test-Path -LiteralPath (Join-Path $venvDir 'pyvenv.cfg')) -and (Test-Python $python)) {
         Write-Host 'Reusing the project virtual environment.'
     } else {
@@ -132,6 +141,7 @@ try {
 
     Write-Host 'Installing project dependencies...'
     Invoke-CheckedPython @('-I', '-m', 'pip', 'install', '--disable-pip-version-check', '-r', 'requirements.txt')
+    Invoke-CheckedPython @('-I', 'scripts/check_dependencies.py', '--repair')
     Invoke-CheckedPython @('-I', '-m', 'pip', 'check')
 
     $nativeCheck = @'
@@ -170,11 +180,18 @@ EchoReader().read(Image.new('RGB', (640, 360)))
     } catch {
         Write-Warning "Cannot create shortcut: $($_.Exception.Message)"
     }
-    Write-Host 'Installation complete. Double-click start.cmd to launch wuwa-score.'
+    Write-Host '运行环境已就绪。'
 } catch {
-    [Console]::Error.WriteLine("Installation failed: $($_.Exception.Message)")
+    Write-Host "安装失败：$($_.Exception.Message)" -ForegroundColor Red
+    Write-Host '请检查网络、磁盘空间和目录写入权限，再双击 start.cmd 重试。'
+    if ($logging) {
+        Write-Host '若仍然失败，请检查 cache\startup.log，隐去个人信息后向项目反馈。'
+    } else {
+        Write-Host '未能写入日志，请保留此窗口的错误截图。'
+    }
     exit 1
 } finally {
+    if ($logging) { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
     if ($null -ne $lock) { $lock.Dispose() }
     Pop-Location
 }

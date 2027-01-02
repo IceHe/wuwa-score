@@ -28,8 +28,15 @@ def launch():
         if ready.is_file():
             return 0
         output.seek(0)
-        sys.stderr.write(output.read().decode("utf-8", errors="replace"))
-        print("The scoring window did not open.", file=sys.stderr)
+        error = output.read().decode("utf-8", errors="replace")
+        message = error + "\n评分窗口未能打开。请检查错误信息，重试后仍失败可通过下方链接反馈。\n"
+        try:
+            log = Path("cache/startup.log")
+            log.parent.mkdir(exist_ok=True)
+            log.write_text(message, encoding="utf-8")
+        except OSError as exc:
+            print(f"Cannot save startup log: {exc}", file=sys.stderr)
+        sys.stderr.write(message)
         return child.returncode or 1
 
 
