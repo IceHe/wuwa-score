@@ -628,6 +628,10 @@ class ScoreWindow:
         )
         self.gpu_button.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
+        self.log_window = None
+        ttk.Button(recognition, text="查看实时日志", style="Score.TButton", command=self.open_log).grid(
+            row=1, column=1, sticky="e", pady=(8, 0))
+        self.gpu_button.grid_configure(columnspan=1)
         self.shortcut_box = ttk.Entry(recognition, style="Score.TEntry", state="readonly",
                                       width=19, cursor="hand2", takefocus=True)
         self.shortcut_text = tk.StringVar(value=self.rescan_key)
@@ -639,9 +643,17 @@ class ScoreWindow:
         self.shortcut_box.bind("<FocusOut>", lambda _: self.shortcut_text.set(self.rescan_key))
         self.shortcut_box.bind("<KeyPress>", self.change_shortcut)
 
+    def open_log(self):
+        from .live_log import LogWindow
+        if self.log_window is None or not self.log_window.window.winfo_exists():
+            self.log_window = LogWindow(self)
+        self.log_window.window.deiconify()
+        self.log_window.window.lift()
+        self.log_window.body.see("end")
+
     def begin_shortcut(self, event):
         self.shortcut_box.focus_set()
-        self.shortcut_text.set("按键录入 · Del 清除")
+        self.shortcut_text.set("按键录入 · 退格清除")
         return "break"
 
     def change_shortcut(self, event):
@@ -651,7 +663,7 @@ class ScoreWindow:
             return "break"
         if key == 9:
             return
-        if key == 46:
+        if key == 8:
             choice = "未绑定"
         elif key in KEY_NAMES:
             user = ctypes.windll.user32
@@ -665,24 +677,40 @@ class ScoreWindow:
             user.UnregisterHotKey(None, 0x5753)
         else:
             return "break"
+        logging.getLogger(__name__).info("重新识别快捷键已设置为 %s", choice)
         self.rescan_key = choice
         self.shortcut_text.set(choice)
         self.root.focus_set()
         self.save_preferences()
         return "break"
 
+    def watch_shortcut(self):
+        self.check_rescan()
+        self.root.after(16, self.watch_shortcut)
+
     def check_rescan(self):
         keys = shortcut_keys(self.rescan_key)
-        if not keys:
-            return
         pressed = ctypes.windll.user32.GetAsyncKeyState
-        down = bool(pressed(keys[-1]) & 0x8000)
-        if down and not self.key_down and self.pulls is None and foreground_game():
-            if all(bool(pressed(key) & 0x8000) == (key in keys) for key in (16, 17, 18, 91, 92)):
-                self.rescan.set()
-                self.scan_wait = monotonic()
-                self.retry_until = self.scan_wait + .6
+        key = keys[-1] if keys else 119
+        down = bool(pressed(key) & 0x8000)
+        triggered = down and not self.key_down
         self.key_down = down
+        if not triggered:
+            return
+        log = logging.getLogger(__name__)
+        if not keys:
+            log.info("检测到 F8，重新识别快捷键未绑定，请在设置中录入")
+        elif not foreground_game():
+            log.info("检测到 %s，鸣潮未在前台或窗口未识别", KEY_NAMES[key])
+        elif self.pulls is not None:
+            log.info("当前为唤取页面，跳过重新识别")
+        elif any(bool(pressed(vk) & 0x8000) != (vk in keys) for vk in (16, 17, 18, 91, 92)):
+            log.info("修饰键不匹配，当前绑定为 %s", self.rescan_key)
+        else:
+            log.info("检测到 %s，已请求重新识别", self.rescan_key)
+            self.rescan.set()
+            self.scan_wait = monotonic()
+            self.retry_until = self.scan_wait + .6
 
     def create_about(self):
         from PIL import Image, ImageTk
@@ -1074,7 +1102,6 @@ class ScoreWindow:
         messagebox.showerror(title, details, parent=self.dialog_parent())
 
     def poll(self):
-        self.check_rescan()
         while not self.update_checks.empty():
             target, available = self.update_checks.get_nowait()
             if target in self.checking:
@@ -1521,7 +1548,11 @@ def run(template):
     root = tk.Tk()
     updates = queue.SimpleQueue()
     stop = threading.Event()
+    from .live_log import install_log
+    install_log()
     window = ScoreWindow(root, template, updates)
+    logging.getLogger(__name__).info("重新识别快捷键为 %s，仅鸣潮前台生效", window.rescan_key)
+    window.watch_shortcut()
     worker = threading.Thread(target=scan_live, args=(updates, stop),
                               kwargs={"prefer_gpu": window.prefer_gpu, "rescan": window.rescan}, name="Echo OCR")
     worker.start()

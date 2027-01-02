@@ -196,8 +196,10 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
     quick_probes = 0
     blank_probes = 5 if BURST_ENABLED else 0
 
+    retry_pending = False
+
     def publish(update):
-        nonlocal previous
+        nonlocal previous, retry_pending
         with watch.lock:
             if watch.changed.is_set() or update == previous:
                 return
@@ -210,6 +212,9 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
                 detail = image
             updates.put(replace(update, sequence=next(sequence), started=started, queued=timings.start(),
                                 detail=detail))
+            if retry_pending and not update.analyzing:
+                logging.getLogger(__name__).info("重新识别结果 · %s", "已识别声骸" if update.echo else update.status)
+                retry_pending = False
             previous = update
 
     def take_frame():
@@ -246,6 +251,8 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
     while not stop.is_set():
         if rescan is not None and rescan.is_set():
             rescan.clear()
+            retry_pending = True
+            logging.getLogger(__name__).info("扫描器收到请求，开始重新识别")
             previous = settling = None
             start_switch(last_game)
         if watch.changed.is_set():
