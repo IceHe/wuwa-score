@@ -740,10 +740,15 @@ class TestTemplatePreferences(unittest.TestCase):
             view.choose(SimpleNamespace(keysym="Return"))
             self.assertEqual(window.manual_template, name)
             self.assertFalse(window.auto_match)
-            view.switch(1)
-            self.assertEqual(len(view.table.get_children()), 12)
+            self.assertEqual([tab["text"] for tab in view.tabs], ["角色排行", "固定对比", "最近浏览", "档位出率"])
+            window.select_template("雷主（女漂）")
+            rows = {view.table.item(row, "values")[1]: row for row in view.table.get_children()}
+            self.assertIn("雷主", rows)
+            view.table.focus(rows["雷主"])
+            view.choose(SimpleNamespace(keysym="Return"))
+            self.assertEqual(window.manual_template, "雷主（女漂）")
             window.toggle_pin()
-            self.assertEqual(view.index, 2)
+            self.assertEqual(view.index, 1)
             window.echo = None
             window.render()
             self.assertIsNone(window.pinned_score)
@@ -770,7 +775,7 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(len(window.history), 100)
             window.open_analysis()
             view = window.analysis
-            view.switch(3)
+            view.switch(2)
             self.assertEqual(len(view.table.get_children()), 100)
             view.table.selection_set(view.table.get_children()[0])
             view.preview_history(None)
@@ -778,7 +783,7 @@ class TestTemplatePreferences(unittest.TestCase):
             view.table.focus(view.table.get_children()[0])
             view.choose(SimpleNamespace(keysym="Return"))
             self.assertEqual(window.pinned, oldest)
-            view.switch(3)
+            view.switch(2)
             view.clear_history()
             self.assertFalse(window.history)
             self.assertFalse(view.table.get_children())
@@ -792,7 +797,6 @@ class TestTemplatePreferences(unittest.TestCase):
             window.echo = echo
             window.render()
             window.open_analysis()
-            window.analysis.switch(1)
             preview = replace(echo, review="复核中")
             window.updates.put(Update("暂估", echo=preview, sequence=2))
             with patch.object(app, "calculate_echo_score", side_effect=AssertionError):

@@ -28,9 +28,13 @@ class TestAnalysis(TestCase):
         for name, (role, _, _) in scoring._catalog.options.items():
             if role != "default":
                 score = calculate_echo_score(name, echo.cost, echo.main_rows, echo.sub_rows)
-                best[role] = max(best.get(role, 0), score.current_score)
+                key = name.split("（")[0] if role in scoring.ROLE_NOTES else role
+                best[key] = max(best.get(key, 0), score.current_score)
         self.assertEqual(len(best), len(ranked))
-        self.assertEqual(best, {scoring._catalog.options[name][0]: points for name, points in ranked})
+        self.assertEqual(best, {name if name in best else scoring._catalog.options[name][0]: points
+                                for name, points in ranked})
+        for name in ("雷主", "风主", "光主", "暗主"):
+            self.assertIn(name, dict(ranked))
 
     def test_hint_prioritizes_conditional_odds_over_average_gain(self):
         echo = sample(4)

@@ -1235,7 +1235,7 @@ class ScoreWindow:
         self.pinned = self.stat_snapshot(echo) if echo else None
         self.render()
         if self.pinned and self.analysis:
-            self.analysis.switch(2)
+            self.analysis.switch(1)
 
     def render(self):
         self.left_score = self.pinned_score = None

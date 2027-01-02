@@ -600,18 +600,24 @@ def current_points(template_name, echo):
     return round(sum(result[0]), 2) if result is not None else None
 
 
+def ranking_label(label):
+    return label.removesuffix("（男漂）").removesuffix("（女漂）")
+
+
 def rank_templates(echo):
-    """Best current score per role ID, without computing forecasts."""
+    """Use one representative per Rover element and the best variant per role."""
     best = {}
     for label, (role, _, template) in _catalog.options.items():
         if role == "default":
+            continue
+        if ROLE_NOTES.get(role) == "女漂" and ranking_label(label) + "（男漂）" in _catalog.options:
             continue
         result = _score_rows(template, echo.cost, echo.main_rows, echo.sub_rows)
         if result is None:
             continue
         points = round(sum(result[0]), 2)
         if role not in best or points > best[role][1]:
-            best[role] = (label, points)
+            best[role] = (ranking_label(label), points)
     return sorted(best.values(), key=lambda item: (-item[1], item[0]))
 
 

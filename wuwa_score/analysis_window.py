@@ -4,8 +4,7 @@ import webbrowser
 from tkinter import ttk
 
 from .overlay import TIER_COLORS, difference, score_grade
-from .scoring import (current_points, double_crit_target_probability, format_probability, format_rare_probability,
-                      next_rolls, rank_templates, SUBSTAT_TIERS, tier_emphasis, tier_rates)
+from .scoring import current_points, rank_templates, ranking_label, SUBSTAT_TIERS, tier_emphasis, tier_rates
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 
 
@@ -59,7 +58,7 @@ class AnalysisWindow:
                   relief="flat", cursor="hand2", font=(FONT, 9, "underline"),
                   command=lambda: webbrowser.open_new_tab("https://b23.tv/wY1SAOX")).pack(side="right")
         self.tabs = []
-        for i, name in enumerate(("角色排行", "下一条调谐", "固定对比", "最近浏览", "档位出率")):
+        for i, name in enumerate(("角色排行", "固定对比", "最近浏览", "档位出率")):
             button = tk.Button(bar, text=name, relief="flat", bd=0, padx=8, pady=5,
                                activebackground=ACCENT, activeforeground=BG, cursor="hand2",
                                font=(FONT, 9), command=lambda index=i: self.switch(index))
@@ -116,17 +115,17 @@ class AnalysisWindow:
         self.refresh()
 
     def choose(self, event):
-        if self.index not in (0, 3) or (self.index == 0 and not self.owner.score):
+        if self.index not in (0, 2) or (self.index == 0 and not self.owner.score):
             return
         if event.keysym == "Return":
             row = self.table.focus()
         else:
             row = self.table.identify_row(event.y)
-        if row and self.index == 3:
+        if row and self.index == 2:
             self.owner.pin_echo(self.owner.history[self.table.index(row)])
         elif row:
             name = self.table.item(row, "values")[1]
-            self.owner.selector.choose(name)
+            self.owner.selector.choose(self.rank_choices[name])
 
     def columns(self, names, widths):
         self.table.configure(columns=names)
@@ -153,7 +152,7 @@ class AnalysisWindow:
         self.note.set("调谐与频整使用相同的档位分布。表中概率按已抽中的副词条计算。")
 
     def refresh(self):
-        if self.index == 4:
+        if self.index == 3:
             if not self.rate_bar.winfo_manager():
                 self.pin.pack_forget()
                 self.clear.pack_forget()
@@ -174,7 +173,7 @@ class AnalysisWindow:
         self.table.delete(*self.table.get_children())
         self.pin.configure(text="取消固定" if app.pinned else "固定当前",
                            state="normal" if app.pinned or (app.score and not app.echo.review) else "disabled")
-        if self.index == 3:
+        if self.index == 2:
             self.clear.pack(side="right", padx=4)
             self.history()
             self.table.yview_moveto(0)
@@ -195,11 +194,11 @@ class AnalysisWindow:
         details = " · ".join(filter(None, (app.echo.echo_name, app.echo.set_name)))
         prefix = f"{details}  ·  " if details else ""
         self.title.set(f"{app.echo.cost} COST  ·  {prefix}{app.score.current_score:.2f} 分  ·  {app.active_template}")
-        (self.ranking, self.forecast, self.compare)[self.index]()
+        (self.ranking, self.compare)[self.index]()
         self.table.yview_moveto(0)
 
     def preview_history(self, _event):
-        if self.index != 3 or not self.table.selection():
+        if self.index != 2 or not self.table.selection():
             return
         item = self.owner.history[self.table.index(self.table.selection()[0])]
         main = "  ·  ".join(f"{row.stat_name} {row.value_text}" for row in item.main_rows)
@@ -228,42 +227,24 @@ class AnalysisWindow:
         app = self.owner
         self.columns(("排名", "角色模板", "当前分", "评级"), (60, 240, 96, 84))
         ranked = rank_templates(app.echo)
-        self.summary.set(f"共 {len(ranked)} 个角色编号  ·  同一编号取最高分模板")
+        self.summary.set(f"共 {len(ranked)} 项  ·  漂泊者按属性合并")
         self.note.set("双击或按回车应用并固定模板。\n仅按词条评分，未校验伤害元素、套装和配队。")
+        self.rank_choices = {}
+        threshold = app.score.blank_threshold
+        if threshold is not None:
+            detail = ("胚子权重为 0 时也值得继续。" if threshold < 0 else
+                      f"当前胚子权重 {app.resource_weights[0]:g}，高于约 {threshold:.4g} 时建议继续，低于时建议换胚子。")
+            self.note.set(self.note.get() + "\n" + detail)
         last = None
         for index, (name, points) in enumerate(ranked, 1):
             if last != points:
                 rank = index
                 last = points
+            selected = name == ranking_label(app.active_template)
+            self.rank_choices[name] = app.active_template if selected else name
             grade, _ = score_grade(points, app.limits)
             self.table.insert("", "end", values=(rank, name, f"{points:.2f}", grade),
-                              tags=("gain",) if name == app.active_template else ())
-
-    def forecast(self):
-        app = self.owner
-        self.columns(("下一条", "加分范围", "平均加分", "开满达标率"), (106, 148, 96, 130))
-        rolls = next_rolls(app.active_template, app.echo, app.target)
-        joint = double_crit_target_probability(app.active_template, app.echo, app.target)
-        joint_text = f"双暴且 ≥ {app.target:g} 分  {format_probability(joint)}"
-        if not rolls:
-            self.summary.set(f"{app.score.advice}  ·  {joint_text}")
-            self.note.set("五条副词条均已开启。")
-            return
-        positive = sum(r.positive_probability for r in rolls) / len(rolls)
-        mean = sum(r.mean for r in rolls) / len(rolls)
-        self.summary.set(f"剩 {5 - len(app.echo.sub_rows)} 条  ·  加分率 {positive:.2%}  ·  平均 +{mean:.2f}  ·  {joint_text}")
-        threshold = app.score.blank_threshold
-        if threshold is None:
-            detail = f"每种词条出现概率为 {1 / len(rolls):.2%}。假设类型等概率且不重复。"
-        elif threshold < 0:
-            detail = "胚子权重为 0 时也值得继续。"
-        else:
-            detail = f"当前胚子权重 {app.resource_weights[0]:g}，高于约 {threshold:.4g} 时建议继续，低于时建议换胚子。"
-        self.note.set(f"{detail}\n达标率指下一条出现该类型后，开满达到 {app.target:g} 分的概率，已按档位加权。")
-        for r in rolls:
-            self.table.insert("", "end", values=(r.name, f"{r.minimum:.2f} – {r.maximum:.2f}",
-                              f"+{r.mean:.2f}", format_rare_probability(r.target_probability)),
-                              tags=("muted",) if not r.maximum else ())
+                              tags=("gain",) if selected else ())
 
     def compare(self):
         app = self.owner
