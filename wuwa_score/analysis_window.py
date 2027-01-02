@@ -58,7 +58,8 @@ class AnalysisWindow:
                   relief="flat", cursor="hand2", font=(FONT, 9, "underline"),
                   command=lambda: webbrowser.open_new_tab("https://b23.tv/wY1SAOX")).pack(side="right")
         self.tabs = []
-        for i, name in enumerate(("角色排行", "固定对比", "最近浏览", "档位出率")):
+        self.tab_order = ((3, "档位出率"), (2, "最近浏览"), (0, "角色排行"), (1, "固定对比"))
+        for i, name in self.tab_order:
             button = tk.Button(bar, text=name, relief="flat", bd=0, padx=8, pady=5,
                                activebackground=ACCENT, activeforeground=BG, cursor="hand2",
                                font=(FONT, 9), command=lambda index=i: self.switch(index))
@@ -98,7 +99,7 @@ class AnalysisWindow:
         tree.bind("<<TreeviewSelect>>", self.preview_history)
         tk.Label(win, textvariable=self.note, bg=BG, fg=MUTED, font=(FONT, 9),
                  justify="left", wraplength=520, anchor="w").pack(fill="x", padx=16, pady=12)
-        self.switch(0)
+        self.switch(3)
         win.update_idletasks()
         width = max(560, win.winfo_reqwidth())
         height = min(win.winfo_reqheight(), win.winfo_screenheight() - 90)
@@ -110,7 +111,7 @@ class AnalysisWindow:
 
     def switch(self, index):
         self.index = index
-        for i, button in enumerate(self.tabs):
+        for (i, _), button in zip(self.tab_order, self.tabs):
             button.configure(bg=ACCENT if i == index else PANEL, fg=BG if i == index else TEXT)
         self.refresh()
 
@@ -183,13 +184,13 @@ class AnalysisWindow:
             self.title.set(f"暂估 {app.score.current_score:.2f} 分  ·  {app.echo.review}")
             self.summary.set("确认词条后显示分析结果")
             self.table.configure(columns=())
-            self.note.set("")
+            self.note.set(help_text)
             return
         if app.score is None:
             self.title.set("等待识别声骸")
             self.summary.set("已保留固定声骸" if app.pinned else "打开声骸详情、强化或对比页面")
             self.table.configure(columns=())
-            self.note.set("")
+            self.note.set(help_text)
             return
         details = " · ".join(filter(None, (app.echo.echo_name, app.echo.set_name)))
         prefix = f"{details}  ·  " if details else ""
@@ -207,6 +208,8 @@ class AnalysisWindow:
 
     def clear_history(self):
         self.owner.history.clear()
+        help_text = ("按各角色模板给同一件声骸打分，分数越高越靠前。双击角色可固定评分模板。"
+                     if self.index == 0 else "点击「固定当前」保存基准，再选另一件声骸，用同一模板比较两件的分数和词条。")
         self.refresh()
 
     def history(self):
@@ -228,7 +231,7 @@ class AnalysisWindow:
         self.columns(("排名", "角色模板", "当前分", "评级"), (60, 240, 96, 84))
         ranked = rank_templates(app.echo)
         self.summary.set(f"共 {len(ranked)} 项  ·  漂泊者按属性合并")
-        self.note.set("双击或按回车应用并固定模板。\n仅按词条评分，未校验伤害元素、套装和配队。")
+        self.note.set("按各角色模板为当前声骸评分，从高到低排列。双击或按回车固定模板。\n仅按词条评分，未校验伤害元素、套装和配队。")
         self.rank_choices = {}
         threshold = app.score.blank_threshold
         if threshold is not None:
@@ -251,7 +254,7 @@ class AnalysisWindow:
         self.columns(("项目", "固定", "当前", "分差"), (94, 166, 166, 72))
         if not app.pinned:
             self.summary.set("点击「固定当前」，再在游戏里浏览另一件声骸")
-            self.note.set("双栏时固定右侧声骸。固定仅在本次运行有效。")
+            self.note.set("用同一模板比较两件声骸的分数和词条。双栏时固定右侧声骸。固定仅在本次运行有效。")
             return
         old, new = app.pinned_score, app.score
         self.summary.set(f"固定 {app.pinned.cost} COST  →  当前 {app.echo.cost} COST    ·    当前减固定 {difference(new.current_score, old.current_score)} 分")

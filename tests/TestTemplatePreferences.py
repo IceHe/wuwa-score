@@ -730,6 +730,11 @@ class TestTemplatePreferences(unittest.TestCase):
         with score_window() as window:
             window.open_analysis()
             view = window.analysis
+            self.assertEqual(view.index, 3)
+            view.tabs[3].invoke()
+            self.assertIn("基准", view.note.get())
+            view.tabs[2].invoke()
+            self.assertIn("各角色模板", view.note.get())
             self.assertFalse(view.table.get_children())
             first = Echo(3, (), (StatRow("暴击", 7.5, "7.5%"),))
             window.echo = first
@@ -740,7 +745,7 @@ class TestTemplatePreferences(unittest.TestCase):
             view.choose(SimpleNamespace(keysym="Return"))
             self.assertEqual(window.manual_template, name)
             self.assertFalse(window.auto_match)
-            self.assertEqual([tab["text"] for tab in view.tabs], ["角色排行", "固定对比", "最近浏览", "档位出率"])
+            self.assertEqual([tab["text"] for tab in view.tabs], ["档位出率", "最近浏览", "角色排行", "固定对比"])
             window.select_template("雷主（女漂）")
             rows = {view.table.item(row, "values")[1]: row for row in view.table.get_children()}
             self.assertIn("雷主", rows)
@@ -797,6 +802,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.echo = echo
             window.render()
             window.open_analysis()
+            window.analysis.tabs[2].invoke()
             preview = replace(echo, review="复核中")
             window.updates.put(Update("暂估", echo=preview, sequence=2))
             with patch.object(app, "calculate_echo_score", side_effect=AssertionError):
