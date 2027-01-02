@@ -27,7 +27,7 @@ NUMBER = r"(?:\+?\d+(?:[.,]\d+)*%?|[.·。]\d{2,4})"
 INLINE_STAT = re.compile(rf"(.+?)({NUMBER})$")
 COST = re.compile(r"(?:COST|C0ST)[:：]?([134])?", re.IGNORECASE)
 TRADITIONAL_TEXT = str.maketrans({
-    "聲": "声", "強": "强", "並": "并", "調": "调", "諧": "谐", "鳴": "鸣",
+    "颶": "飓", "聲": "声", "強": "强", "並": "并", "調": "调", "諧": "谐", "鳴": "鸣",
     "裝": "装", "擊": "击", "撃": "击", "傷": "伤", "療": "疗", "禦": "御",
     "導": "导", "電": "电", "氣": "气", "熱": "热", "滅": "灭", "寧": "宁", "達": "达",
     "貝": "贝", "霽": "霁", "聖": "圣", "蘿": "萝", "爾": "尔", "維": "维",
@@ -97,6 +97,10 @@ class Echo:
 def clean(text):
     normalized = unicodedata.normalize("NFKC", text).translate(TRADITIONAL_TEXT)
     return "".join(normalized.split())
+
+
+def normalize_echo_name(name):
+    return name.translate(TRADITIONAL_TEXT).replace("・", "·").replace("梦魔·", "梦魇·")
 
 
 def same_tuning_echo(previous, current):

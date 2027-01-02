@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import re
 
+from .recognition import normalize_echo_name
+
 
 @lru_cache(maxsize=1)
 def catalog():
@@ -90,6 +92,7 @@ def same_stats(previous, item):
 
 def restore_details(item):
     """Recover only unambiguous information from pre-damage archives."""
+    item["name"] = normalize_echo_name(item["name"])
     if not item.get("secondary") and len(item["stats"]) == 5:
         # Five unlocked substats guarantee level 25.
         from .scoring import MAX_MAINSTAT_VALUES
@@ -108,15 +111,16 @@ def restore_details(item):
 
 def _piece(item, primary):
     db = catalog()
-    name = item["name"].replace("·", "")
+    name = normalize_echo_name(item["name"]).replace("·", "")
     group = item["set"]
     group_id = db["sets"][group]
     cost = item["cost"]
-    if not primary and not name:
-        # Only the first slot supplies the active Echo skill.
-        key, label = 0, ""
+    index = _echo_index()
+    if primary:
+        key, label = index[name, cost, group_id]
     else:
-        key, label = _echo_index()[name, cost, group_id]
+        # Only the first slot supplies the active skill. OCR may misread other names.
+        key, label = index.get((name, cost, group_id), (0, ""))
     main = (_prop(item["main"]), _prop(item["secondary"]))
     return key, label, cost, group_id, group, main, tuple(map(_prop, item["stats"]))
 

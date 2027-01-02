@@ -91,6 +91,20 @@ class TestDamage(unittest.TestCase):
         partial = Loadout.restore(data.role, record)
         self.assertIn("待补录槽位 1、4", prepare(partial)[1])
 
+    def test_bear_ocr_and_secondary_name_mismatch(self):
+        data = sample("1410")
+        data.slots[2].update(name="颶力熊", set="荣斗铸锋之冠")
+        record = dict(slots=list(data.slots.values()), template=data.template, saved="today")
+        restored = Loadout.restore(data.role, record)
+        self.assertEqual(restored.slots[2]["name"], "飓力熊")
+        request, message = prepare(restored)
+        self.assertFalse(message)
+        self.assertEqual(request.pieces[2][:2], (6000097, "飓力熊"))
+        restored.slots[2]["name"] = "误识别"
+        self.assertEqual(calculate(prepare(restored)[0]), calculate(request))
+        restored.slots[0]["name"] = "误识别"
+        self.assertIn("待补录槽位 1", prepare(restored)[1])
+
     def test_rescore_preserves_details(self):
         data = sample()
         rows = tuple(StatRow(name, float(value.rstrip("%")), value)

@@ -2,6 +2,8 @@
 import re
 from functools import lru_cache
 
+from .recognition import normalize_echo_name
+
 
 @lru_cache(maxsize=1)
 def _reader():
@@ -37,7 +39,7 @@ def read_details(frame, *, reader=None):
         end = columns[-1] + round(.004 * unit)
         result = reader.model.text_recognizer([cv2.cvtColor(pixels[:, :end], cv2.COLOR_RGB2BGR)])
         if result and result[0][1] >= .8:
-            name = result[0][0].strip(" .·").replace("・", "·").replace("梦魔·", "梦魇·")
+            name = normalize_echo_name(result[0][0].strip(" .·"))
             if not re.fullmatch(r"[一-鿿·（）A-Za-z0-9]+", name):
                 name = ""
 
@@ -48,7 +50,7 @@ def read_details(frame, *, reader=None):
         for box in sorted(boxes, key=lambda row: row.y):
             if not heading.y + .018 < box.y < heading.y + .05 or box.x > .19:
                 continue
-            group = re.split(r"[(（]", box.text)[0].strip("·•✓✔")
+            group = re.split(r"[(（]", box.text)[0].strip("·•✓✔,， ")
             if re.fullmatch(r"[一-鿿·]{2,12}", group):
                 return name, group
     return name, ""
