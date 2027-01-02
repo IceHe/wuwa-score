@@ -10,7 +10,8 @@ from PIL import Image, ImageDraw
 
 from wuwa_score.loadout import Loadout, LoadoutWindow, read_records
 from wuwa_score.ocr import EchoReader
-from wuwa_score.overlay import ScoreOverlay
+from wuwa_score.overlay import ScoreOverlay, loadout_grade, score_grade
+from wuwa_score.preferences import DEFAULT_LIMITS
 from wuwa_score.recognition import Echo, StatRow, TextBox
 from wuwa_score.scoring import current_points
 
@@ -45,11 +46,16 @@ class TestLoadout(unittest.TestCase):
             self.assertFalse(data.collect(sample(slot)))
         self.assertEqual(data.total, round(sum(current_points("安娜", sample(i)) for i in range(5)), 2))
 
+    def test_xwuid_loadout_grades(self):
+        for score, label in ((119.99, "C"), (120, "B"), (150, "A"), (175, "S"), (184.32, "S"),
+                             (195, "SS"), (210, "SSS")):
+            self.assertEqual(loadout_grade(score)[0], label)
+
     def test_window_overlay_and_saved_record(self):
         root = tk.Tk()
         root.withdraw()
         self.addCleanup(root.destroy)
-        owner = SimpleNamespace(root=root, auto_match=True, topmost=tk.BooleanVar(value=False),
+        owner = SimpleNamespace(root=root, limits=DEFAULT_LIMITS, auto_match=True, topmost=tk.BooleanVar(value=False),
                                 rescan=Mock(), refresh_overlay=Mock())
         path = Path(self.enterContext(TemporaryDirectory())) / "loadouts.json"
         window = LoadoutWindow(owner, path)
@@ -59,6 +65,14 @@ class TestLoadout(unittest.TestCase):
             window.observe(echo)
             overlay._paint_loadout(1600, 900, *window.overlay_state(False))
         self.assertEqual(len(read_records(path)["1312"]["slots"]), 5)
+        canvas = overlay.canvas
+        labels = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+        self.assertIn("评级", labels)
+        self.assertEqual(window.grade.cget("text"), loadout_grade(window.data.total)[0])
+        for i, item in window.data.slots.items():
+            grade = score_grade(item["points"], owner.limits)[0]
+            self.assertEqual(window.rows[i][5].cget("text"), grade)
+            self.assertIn(grade, labels)
         window.observe(replace(echo, echo_name="鸣钟之龟"), source=echo)
         self.assertEqual("鸣钟之龟", read_records(path)["1312"]["slots"][0]["name"])
         total = window.data.total

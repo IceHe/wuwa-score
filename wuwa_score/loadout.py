@@ -6,6 +6,7 @@ import logging
 import tkinter as tk
 from tkinter import ttk
 
+from .overlay import loadout_grade, score_grade
 from .scoring import current_points, role_for_equipped_names, template_for_role_id
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 
@@ -95,6 +96,8 @@ class LoadoutWindow:
         summary.pack(fill="x", pady=(14, 8))
         self.points = tk.Label(summary, bg=PANEL, fg=ACCENT, font=(FONT, 17, "bold"))
         self.points.pack(side="left")
+        self.grade = tk.Label(summary, bg=PANEL, font=(FONT, 16, "bold"))
+        self.grade.pack(side="left", padx=8)
         self.progress = tk.Label(summary, bg=PANEL, fg=TEXT, justify="right", font=(FONT, 10))
         self.progress.pack(side="right")
         self.rows = []
@@ -103,7 +106,7 @@ class LoadoutWindow:
             line = tk.Frame(body, bg=bg, pady=7)
             line.pack(fill="x")
             cells = []
-            for j, (label, width) in enumerate(zip(("槽位", "COST", "声骸", "主词条", "评分"), (6, 7, 17, 20, 9))):
+            for j, (label, width) in enumerate(zip(("槽位", "COST", "声骸", "主词条", "评分", "评级"), (5, 6, 17, 19, 8, 6))):
                 cell = tk.Label(line, bg=bg, text=label, width=width, anchor=("w" if j in (2, 3) else "center"),
                                 fg=MUTED, font=(FONT, 10))
                 cell.pack(side="left", padx=4)
@@ -172,30 +175,34 @@ class LoadoutWindow:
         name = template_for_role_id(data.role) or "等待角色"
         self.title.config(text=f"{name} · 整套声骸")
         self.points.config(text=f"{'总分' if count == 5 else '小计'}  {data.total:.2f}")
+        grade, color = loadout_grade(data.total) if count == 5 else ("", MUTED)
+        self.grade.config(text=grade, fg=color)
         cost = sum(s["cost"] for s in data.slots.values())
         self.progress.config(text=f"{count} / 5 件    COST {cost} / 12\n评分模板  {data.template or '等待识别'}")
         for i, cells in enumerate(self.rows):
             item = data.slots.get(i)
-            values = (i+1, "—", "待识别", "—", "—")
+            values = (i+1, "—", "待识别", "—", "—", "—")
             if item:
+                level, ink = score_grade(item["points"], self.owner.limits)
                 values = (i+1, item["cost"], item["name"] or f"已收录 · {len(item['stats'])} 词条",
-                          item["main"], f"{item['points']:.2f}")
+                          item["main"], f"{item['points']:.2f}", level)
             for j, (cell, value) in enumerate(zip(cells, values)):
-                cell.config(text=value, fg=(ACCENT if j == 4 else TEXT) if item else MUTED)
+                cell.config(text=value, fg=(ink if j == 5 else ACCENT if j == 4 else TEXT) if item else MUTED)
         note = self.hint or "还缺槽位 " + data.missing
         self.note.config(text=note + "\n" + ("总分为五件当前评分之和，每个角色保留最近一套。"
                                              if count == 5 else "重复点击更新原槽位，候选声骸不计入。"))
 
     def overlay_state(self, analyzing):
         data = self.data
-        values = tuple(data.slots[i]["points"] if i in data.slots else None for i in range(5))
+        rows = tuple((item["cost"], item["main"], item["points"]) if item else None
+                     for item in (data.slots.get(i) for i in range(5)))
         name = template_for_role_id(data.role) or "整套识别"
         hint = self.hint or "还缺槽位 " + data.missing
         if len(data.slots) == 5:
             hint = "整套已保存" if data.saved else "保存失败"
         elif analyzing:
             hint = "正在识别…"
-        return name, values, self.selected, hint
+        return name, rows, self.selected, hint, self.owner.limits
 
     def close(self):
         self.owner.loadout = None

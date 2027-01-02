@@ -820,6 +820,8 @@ class ScoreWindow:
                 messagebox.showerror("输入无效", "请按 SSS 到 B 依次递减，最低分须大于 0 且不超过 50。", parent=dialog)
                 return
             self.apply_template_preferences()
+            if self.loadout:
+                self.loadout.refresh()
             dialog.destroy()
 
         ttk.Button(dialog, text="恢复默认", command=reset).grid(row=7, column=0, pady=(10, 0))
