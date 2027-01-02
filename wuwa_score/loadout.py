@@ -371,8 +371,7 @@ class LoadoutWindow:
         hint = self.hint or "还缺槽位 " + data.missing
         if analyzing and self.account and self.live:
             hint = "正在识别…"
-        result = self.damage_panel.selected
-        damage = (result.title, result.expected) if result else None
+        damage = tuple((row, row == self.damage_panel.selected) for row in self.damage_panel.results.values())
         return name, rows, self.selected, hint, self.owner.limits, damage
 
     def close(self):

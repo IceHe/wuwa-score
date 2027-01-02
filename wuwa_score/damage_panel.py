@@ -164,8 +164,7 @@ class DamagePanel:
         self.tree.configure(height=max(3, min(max(7, len(rows)), available // self.row_height)))
         rows = sorted(rows, key=lambda row: row.team)
         for row in rows:
-            kind = "配队" if row.team else "治疗" if "治疗" in row.title else "单人"
-            iid = self.tree.insert("", "end", values=(kind, row.title, row.crit, row.expected),
+            iid = self.tree.insert("", "end", values=(row.kind, row.title, row.crit, row.expected),
                                    tags=("team",) if row.team else ())
             self.results[iid] = row
         saved = self.owner.data.damage.selection
@@ -174,4 +173,4 @@ class DamagePanel:
         iid = next(key for key, row in self.results.items() if row == self.selected)
         self.tree.selection_set(iid)
         self.tree.see(iid)
-        self.status.configure(text="选择一行显示在浮层  ·  角色与武器 90 级，技能 10 级  ·  敌人 90 级，抗性 10%")
+        self.status.configure(text="选中行在浮层高亮  ·  角色与武器 90 级，技能 10 级  ·  敌人 90 级，抗性 10%")

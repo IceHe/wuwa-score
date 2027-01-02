@@ -126,6 +126,7 @@ class ScoreWindow:
         self.echo = None
         self.analysis = None
         self.loadout = None
+        self.loadout_panel = None
         self.history = []
         self.detail_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="Echo details")
         self.detail_job = None
@@ -1242,6 +1243,10 @@ class ScoreWindow:
 
     def refresh_overlay(self):
         visible = self.overlay_enabled.get() and self.game is not None and foreground_game() == self.game
+        # A slot switch clears the single Echo while OCR runs, but leaves the
+        # equipped set on screen. Never open the overlay from a scan alone.
+        if not visible or self.pulls is not None or not self.loadout:
+            self.loadout_panel = None
         if not visible or not self.analyzing:
             self.scan_wait = None
         elif self.scan_wait is None:
@@ -1251,10 +1256,14 @@ class ScoreWindow:
         elif self.pulls is not None:
             self.overlay.show(self.game, pulls=self.pulls)
         elif self.loadout:
-            if self.echo is None:
+            panel = (self.game, self.loadout.account, self.loadout.data.role)
+            if self.echo is not None:
+                self.loadout_panel = panel
+            elif not self.analyzing or panel != self.loadout_panel:
+                self.loadout_panel = None
                 self.overlay.hide()
-            else:
-                self.overlay.show(self.game, loadout=self.loadout.overlay_state(self.analyzing))
+                return
+            self.overlay.show(self.game, loadout=self.loadout.overlay_state(self.analyzing))
         elif self.analyzing and monotonic() < self.retry_until:
             self.overlay.show(self.game, status="正在重新识别…")
         elif self.analyzing and monotonic() - self.scan_wait >= 3:
@@ -1402,6 +1411,7 @@ class ScoreWindow:
     def close_loadout(self):
         self.loadout_active.clear()
         self.loadout = None
+        self.loadout_panel = None
         self.selector.state(["!disabled"])
         self.render()
         self.refresh_overlay()

@@ -162,7 +162,15 @@ class TestDamage(unittest.TestCase):
         overlay._paint_loadout(1600, 900, *window.overlay_state(False))
         texts = [overlay.canvas.itemcget(i, "text") for i in overlay.canvas.find_all()
                  if overlay.canvas.type(i) == "text"]
-        self.assertIn(panel.selected.expected, texts)
+        for row in panel.results.values():
+            self.assertIn(row.title, texts)
+            self.assertIn(row.expected, texts)
+        positions = {overlay.canvas.itemcget(i, "text"): overlay.canvas.coords(i)[1]
+                     for i in overlay.canvas.find_all() if overlay.canvas.type(i) == "text"}
+        self.assertLess(positions[window.hint], positions["期望"])
+        self.assertIn("单人", texts)
+        self.assertIn("配队", texts)
+        self.assertLess(overlay.canvas.bbox("all")[3], 900)
         panel.chain.current(2)
         panel.rank.current(3)
         panel.weapon.current(1)

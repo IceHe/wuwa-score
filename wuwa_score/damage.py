@@ -158,6 +158,10 @@ class Result:
     team: bool
 
     @property
+    def kind(self):
+        return "配队" if self.team else "治疗" if "治疗" in self.title else "单人"
+
+    @property
     def key(self):
         return ("team:" if self.team else "solo:") + self.title
 

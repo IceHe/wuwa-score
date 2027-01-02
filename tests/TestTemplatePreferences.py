@@ -963,8 +963,16 @@ class TestTemplatePreferences(unittest.TestCase):
             window.echo = None
             window.analyzing = True
             window.refresh_overlay()
-            show.assert_not_called()
+            show.assert_called_once_with(game, loadout=window.loadout.overlay_state(True))
+            hide.assert_not_called()
+
+            show.reset_mock()
+            window.analyzing = False
+            window.refresh_overlay()
             hide.assert_called_once()
+            window.analyzing = True
+            window.refresh_overlay()
+            show.assert_not_called()
 
     def test_overlay_shows_only_action(self):
         from wuwa_score.capture import GameWindow
