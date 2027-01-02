@@ -9,6 +9,7 @@ from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 
 
 RATE_GROUPS = {
+    "暴击 / 暴伤": ("暴击", "暴击伤害"),
     "攻击% / 生命%": ("攻击%", "生命%"),
     "伤害加成": ("普攻", "重击", "共鸣技能", "共鸣解放"),
 }
@@ -68,8 +69,9 @@ class AnalysisWindow:
         self.pin = ttk.Button(bar, style="Score.TButton", command=owner.toggle_pin)
         self.pin.pack(side="right")
         self.clear = ttk.Button(bar, text="清空", style="Score.TButton", command=self.clear_history)
-        tk.Label(win, textvariable=self.summary, bg=BG, fg=ACCENT, font=(FONT, 10),
-                 anchor="w").pack(fill="x", padx=16, pady=10)
+        self.summary_label = tk.Label(win, textvariable=self.summary, bg=BG, fg=ACCENT, font=(FONT, 10),
+                 anchor="w")
+        self.summary_label.pack(fill="x", padx=16, pady=10)
         frame = tk.Frame(win, bg=PANEL)
         frame.pack(fill="both", expand=True, padx=16)
         self.table_frame = frame
@@ -81,9 +83,11 @@ class AnalysisWindow:
                                font=(FONT, 9), padx=8, pady=1, command=lambda stat=name: self.show_rates(stat))
             button.pack(fill="both", expand=True, padx=(0, 8), pady=(0, 1))
         self.table = tree = ttk.Treeview(frame, show="headings", height=10, selectmode="browse")
-        scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
+        style = ttk.Style(win)
+        style.configure("Rates.Treeview", font=(FONT, 10), rowheight=36)
+        style.configure("Rates.Treeview.Heading", font=(FONT, 10, "bold"))
+        self.scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=self.update_scrollbar)
         tree.pack(side="left", fill="both", expand=True)
         tree.tag_configure("gain", foreground=ACCENT)
         tree.tag_configure("loss", foreground="#FF9393")
@@ -99,15 +103,27 @@ class AnalysisWindow:
         tree.bind("<<TreeviewSelect>>", self.preview_history)
         tk.Label(win, textvariable=self.note, bg=BG, fg=MUTED, font=(FONT, 9),
                  justify="left", wraplength=520, anchor="w").pack(fill="x", padx=16, pady=12)
+        # Measure the extra toolbar, legend and stat tabs before sizing the window.
+        self.switch(0)
+        rates_width = win.winfo_reqwidth()
+        rates_height = win.winfo_reqheight()
         self.switch(3)
         win.update_idletasks()
-        width = max(560, win.winfo_reqwidth())
-        height = min(win.winfo_reqheight(), win.winfo_screenheight() - 90)
+        width = max(560, rates_width, win.winfo_reqwidth())
+        height = min(max(rates_height, win.winfo_reqheight()), win.winfo_screenheight() - 90)
         win.geometry(f"{width}x{height}")
 
     def close(self):
         self.owner.analysis = None
         self.window.destroy()
+
+    def update_scrollbar(self, first, last):
+        self.scroll.set(first, last)
+        visible = self.index != 3 or float(first) > 0 or float(last) < 1
+        if visible and not self.scroll.winfo_manager():
+            self.scroll.pack(side="right", fill="y", before=self.table)
+        elif not visible and self.scroll.winfo_manager():
+            self.scroll.pack_forget()
 
     def switch(self, index):
         self.index = index
@@ -139,32 +155,52 @@ class AnalysisWindow:
         for button in self.rate_tabs.winfo_children():
             selected = button["text"] == name
             button.configure(bg=ACCENT if selected else PANEL, fg=BG if selected else TEXT)
-        stats = RATE_GROUPS.get(name, (name,))
-        name = stats[0]
+        name = RATE_GROUPS.get(name, (name,))[0]
         rates = tier_rates(name)
         self.title.set("副词条档位出率")
-        self.summary.set(f"已抽中{'、'.join(stats)}时，各档位的出现概率")
-        self.columns(("档位", "数值", "出率"), (100, 180, 180))
+
+        if name == "暴击":
+            self.columns(("档位", "暴击", "暴击伤害", "出率"), (110, 70, 95, 102))
+            crit_damage = tier_rates("暴击伤害")
+        else:
+            self.columns(("档位", "数值", "出率"), (100, 180, 180))
         self.table.delete(*self.table.get_children())
+        cumulative = 0.0
         for index, (value, chance) in enumerate(rates, 1):
             label = str(int(value)) if name in ("攻击", "防御", "生命") else f"{value:.1f}%"
-            self.table.insert("", "end", values=(f"{index}档", label, f"{chance:.4%}"),
+            tier = f"{index}档"
+            if cumulative < 0.5 <= cumulative + chance:
+                tier += " · 中位值"
+            cumulative += chance
+            values = [tier, label]
+            if name == "暴击":
+                values.append(f"{crit_damage[index - 1][0]:.1f}%")
+            values.append(f"{chance:.4%}")
+            self.table.insert("", "end", values=values,
                               tags=(f"tier{tier_emphasis(name, index)}",))
         self.note.set("调谐与频整使用相同的档位分布。表中概率按已抽中的副词条计算。")
 
     def refresh(self):
         if self.index == 3:
             if not self.rate_bar.winfo_manager():
+                self.summary_label.pack_forget()
+                self.table_frame.pack_configure(fill="x")
+                self.table.configure(style="Rates.Treeview", height=8)
                 self.pin.pack_forget()
                 self.clear.pack_forget()
-                self.rate_bar.pack(before=self.table_frame, fill="x", padx=16, pady=(0, 8))
+                self.rate_bar.pack(before=self.table_frame, fill="x", padx=16, pady=(8, 8))
                 self.legend.pack(after=self.table_frame, fill="x", padx=16, pady=(8, 0))
                 self.rate_tabs.pack(side="left", fill="y", before=self.table)
                 self.show_rates(self.stat)
                 self.window.update_idletasks()
-                chrome = self.window.winfo_height() - self.table_frame.winfo_height()
-                self.window.minsize(540, max(420, chrome + self.rate_tabs.winfo_reqheight()))
+                chrome = self.window.winfo_reqheight() - self.table_frame.winfo_reqheight()
+                self.window.minsize(540, min(self.window.winfo_screenheight() - 90,
+                                             max(420, chrome + self.rate_tabs.winfo_reqheight())))
             return
+        if self.rate_bar.winfo_manager():
+            self.table_frame.pack_configure(fill="both")
+            self.table.configure(style="Treeview", height=10)
+            self.summary_label.pack(before=self.table_frame, fill="x", padx=16, pady=10)
         self.legend.pack_forget()
         self.rate_tabs.pack_forget()
         self.window.minsize(540, 420)
