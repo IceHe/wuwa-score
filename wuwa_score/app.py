@@ -1088,8 +1088,9 @@ class ScoreWindow:
     @property
     def overlay_template(self):
         if self.auto_match:
-            return self.active_template if self.template_selection == AUTO_TEMPLATE else self.template_selection
-        return "🔒 " + self.active_template
+            matched = self.set_matched_template or self.role_matched_template
+            return f"{matched} (自动匹配)" if matched else self.active_template
+        return self.active_template + " (指定)"
 
     def refresh_overlay(self):
         if not self.overlay_enabled.get() or self.game is None or foreground_game() != self.game:

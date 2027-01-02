@@ -561,7 +561,8 @@ class TestTemplatePreferences(unittest.TestCase):
             window.overlay._paint(1600, 900, match, window.score, window.overlay_template)
             canvas = window.overlay.canvas
             labels = [canvas.itemcget(item, "text") for item in canvas.find_all() if canvas.type(item) == "text"]
-            self.assertIn("自动匹配 · 丽贝卡", labels)
+            self.assertIn("丽贝卡", labels)
+            self.assertIn(" (自动匹配)", labels)
 
             window.echo = None
             window.render()
@@ -599,7 +600,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.detail_job = future, echo, window.history[0]
             window.poll_details()
             self.assertEqual(window.selector.get(), "自动匹配 · 心")
-            self.assertEqual(window.overlay_template, "自动匹配 · 心")
+            self.assertEqual(window.overlay_template, "心 (自动匹配)")
             self.assertEqual(window.score, calculate_echo_score("心", 3, echo.main_rows, ()))
             self.assertEqual(window.roll_key[0], "心")
             self.assertFalse(self.path.exists())
@@ -643,7 +644,7 @@ class TestTemplatePreferences(unittest.TestCase):
             show(replace(tuning, review="复核中"))
             show(tuning)
             self.assertEqual(window.score, before)
-            self.assertEqual(window.overlay_template, "自动匹配 · 安娜")
+            self.assertEqual(window.overlay_template, "安娜 (自动匹配)")
             upgraded = replace(tuning, main_rows=(StatRow("攻击%", 12.2, ""), StatRow("生命", 1550, "")),
                                sub_rows=rows + (StatRow("暴击", 7.5, ""),))
             show(upgraded)
@@ -678,9 +679,9 @@ class TestTemplatePreferences(unittest.TestCase):
             show(Update("切换", clear=True, analyzing=True))
             self.assertEqual(window.active_template, "安娜")
             show(Update("复核", echo=replace(second, review="复核中")))
-            self.assertEqual(window.overlay_template, "自动匹配 · 安娜")
+            self.assertEqual(window.overlay_template, "安娜 (自动匹配)")
             show(Update("详情", echo=second, detail=object()))
-            self.assertEqual(window.overlay_template, "自动匹配 · 安娜")
+            self.assertEqual(window.overlay_template, "安娜 (自动匹配)")
             self.assertEqual(window.echo.set_name, "")
             self.assertEqual(window.score.current_score, calculate_echo_score("安娜", 1, main, second.sub_rows).current_score)
             old = start_details()
@@ -899,8 +900,8 @@ class TestTemplatePreferences(unittest.TestCase):
                         potential_score=45.47, potential_score_probability=.000001, target_probability=.0102)
         with score_window() as window:
             overlay = window.overlay
-            for prefix in ("🔒 ", ""):
-                overlay._paint(1600, 900, echo, score, prefix + "安娜",
+            for suffix in (" (指定)", " (自动)"):
+                overlay._paint(1600, 900, echo, score, "安娜" + suffix,
                                roll_hint="下条最佳 暴击 · 中位值 +9.68 分")
                 canvas = overlay.canvas
                 lines = {canvas.itemcget(i, "text"): canvas.itemcget(i, "font")
@@ -910,12 +911,13 @@ class TestTemplatePreferences(unittest.TestCase):
                 self.assertLess(abs(secondary.cget("size")), abs(primary.cget("size")))
                 self.assertEqual(primary.cget("weight"), "bold")
                 self.assertEqual(secondary.cget("weight"), "normal")
-                self.assertEqual(list(lines.values())[1:], [str(primary), *[str(secondary)] * 4])
+                self.assertEqual(list(lines.values())[1:-2], [str(primary), *[str(secondary)] * 3])
                 self.assertEqual(list(lines)[1], f"{score.current_score:.2f} 分 · {score.advice.split(' · ')[0]}")
                 self.assertFalse(any("达标率" in line for line in lines))
                 self.assertIn("下条最佳 暴击 · 中位值 +9.68 分", lines)
-                self.assertEqual(list(lines)[-2], "下条最佳 暴击 · 中位值 +9.68 分")
-                self.assertIn(prefix + "安娜评分", lines)
+                self.assertEqual(list(lines)[-3], "下条最佳 暴击 · 中位值 +9.68 分")
+                self.assertEqual(lines["安娜评分"], str(primary))
+                self.assertEqual(lines[suffix], str(secondary))
 
     def test_enhancement_summary_stays_between_stats_and_inventory(self):
         echo = Echo(3, (StatRow("导电伤害加成", 6, ""), StatRow("攻击", 20, "")), (),
@@ -1222,7 +1224,7 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(window.selector.get(), "自动匹配 · 露西")
             window.selector.choose("守岸人")
             self.assertEqual(window.selector.get(), "守岸人")
-            self.assertEqual(window.overlay_template, "🔒 守岸人")
+            self.assertEqual(window.overlay_template, "守岸人 (指定)")
 
         stored = json.loads(self.path.read_bytes())
         self.path.write_text(json.dumps({**stored, "template": "守岸人-通用"}), encoding="utf-8")

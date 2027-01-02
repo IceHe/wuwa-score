@@ -7,7 +7,7 @@ from tkinter import font
 from time import monotonic
 
 from .convene import PULL_COST
-from .preferences import AUTO_TEMPLATE, DEFAULT_LIMITS
+from .preferences import DEFAULT_LIMITS
 from .scoring import format_double_crit_probability, format_rare_probability, substat_tier, tier_emphasis
 
 
@@ -405,11 +405,11 @@ class ScoreOverlay:
             self._paint_summary(width, height, [*warning, (f"暂估 · {review}", HIGH_TIER_COLOR, not warning), *pinned],
                                 padding, beside_list)
             return
-        if template.startswith(f"{AUTO_TEMPLATE} · "):
+        if template.endswith(" (自动匹配)"):
             summary.append((template, TEMPLATE_COLOR, False))
         else:
-            name = template
-            summary.append((f"{name}评分", TEMPLATE_COLOR, False))
+            name, marker = (template.rsplit(" ", 1) if template.endswith((" (指定)", " (自动)")) else (template, ""))
+            summary.append((f"{name}评分 {marker}".rstrip(), TEMPLATE_COLOR, False))
         self._paint_summary(width, height, summary, padding, beside_list)
 
     def _paint_comparison(self, width, height, echo, score, left_score, template, limits):
@@ -509,6 +509,22 @@ class ScoreOverlay:
         y = top + padding
         half_width = 0
         for text, color, important in summary:
+            if color == TEMPLATE_COLOR:
+                name, _, marker = text.partition(" (")
+                suffix = f" ({marker}" if marker else ""
+                name_width = self.text_font.measure(name)
+                total = name_width + self.summary_font.measure(suffix)
+                if total <= available - 4:
+                    x = center - total // 2
+                    mid = y + self.text_font.metrics("linespace") // 2
+                    self.canvas.create_text(x, mid, text=name, anchor="w", fill=MAIN_COLOR, font=self.text_font)
+                    if suffix:
+                        self.canvas.create_text(x + name_width, mid, text=suffix, anchor="w",
+                                                fill=TEMPLATE_COLOR, font=self.summary_font)
+                    half_width = max(half_width, (total + 1) // 2 + 2)
+                    y += self.text_font.metrics("linespace") + 1
+                    continue
+                color = MAIN_COLOR
             face = self.text_font if important else self.summary_font
             item = self.canvas.create_text(center, y, text=text, anchor="n", fill=color, font=face,
                                            justify="center", width=max(1, available - 4))
