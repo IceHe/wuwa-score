@@ -60,13 +60,24 @@ class TestLoadout(unittest.TestCase):
         path = Path(self.enterContext(TemporaryDirectory())) / "loadouts.json"
         window = LoadoutWindow(owner, path)
         overlay = ScoreOverlay(root)
+        canvas = overlay.canvas
+
+        def texts():
+            return [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+
+        overlay._paint_loadout(1600, 900, *window.overlay_state(False))
+        self.assertEqual([s for s in texts() if s.startswith("槽位")], [f"槽位{i}" for i in range(1, 6)])
         for slot in (4, 1, 3, 2, 0):
             echo = sample(slot)
             window.observe(echo)
             overlay._paint_loadout(1600, 900, *window.overlay_state(False))
+            self.assertEqual([s for s in texts() if s.startswith("槽位")],
+                             [f"槽位{i+1}" for i in range(5) if i not in window.data.slots])
+            self.assertIn("攻击", texts())
+            self.assertNotIn("攻击 20", texts())
+            self.assertEqual(window.rows[slot][3].cget("text"), "攻击 20")
         self.assertEqual(len(read_records(path)["1312"]["slots"]), 5)
-        canvas = overlay.canvas
-        labels = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
+        labels = texts()
         self.assertIn("评级", labels)
         self.assertEqual(window.grade.cget("text"), loadout_grade(window.data.total)[0])
         for i, item in window.data.slots.items():

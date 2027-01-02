@@ -305,32 +305,6 @@ class ScoreOverlay:
             self.drawn = None
             self._track_score(None, None, None)
 
-    def _paint_loadout_table(self, x, y, size, name, rows, hint, limits):
-        canvas = self.canvas
-        title = (FONT, -size, "bold")
-        body = (FONT, -round(size * .88))
-        total = round(sum(row[2] for row in rows), 2)
-        grade, color = loadout_grade(total)
-        edge = size * 10
-        left, right = x-edge, x+edge
-        canvas.create_rectangle(left, y, right, y+size*13.8, fill=BACKGROUND, width=0)
-        canvas.create_text(left+size*.7, y+size, text=name, anchor="w", fill=WHITE, font=title)
-        canvas.create_text(right-size*.7, y+size, text=f"总分 {total:.2f} · {grade}",
-                           anchor="e", fill=color, font=title)
-        columns = (1.4, 4, 9.7, 15.4, 18.55)
-        for offset, label in zip(columns, ("槽位", "COST", "主词条", "评分", "评级")):
-            canvas.create_text(left+size*offset, y+size*2.75, text=label, fill=POTENTIAL_COLOR, font=body)
-        for i, (cost, main, points) in enumerate(rows):
-            cy = y+size*(4.35+i*1.65)
-            if i % 2 == 0:
-                canvas.create_rectangle(left, cy-.8*size, right, cy+.8*size, fill="#1D3042", width=0)
-            level, ink = score_grade(points, limits)
-            for j, (offset, value) in enumerate(zip(columns, (i+1, cost, main, f"{points:.2f}", level))):
-                canvas.create_text(left+size*offset, cy, text=value, fill=ink if j == 4 else WHITE,
-                                   font=title if j >= 3 else body)
-        canvas.create_text(x, y+size*12.7, text=hint, fill=MAIN_COLOR if hint == "整套已保存" else STOP_COLOR,
-                           font=body)
-
     def _paint_loadout(self, width, height, name, rows, selected, hint, limits):
         canvas = self.canvas
         canvas.delete("all")
@@ -338,27 +312,41 @@ class ScoreOverlay:
         title = (FONT, -size, "bold")
         body = (FONT, -round(size * .88))
         x, y = round(width * .44), round(height * .095)
-        if all(rows):
-            self._paint_loadout_table(x, y, size, name, rows, hint, limits)
-            return
-        values = [row[2] if row else None for row in rows]
-        filled = [v for v in values if v is not None]
-        step = round(size * 3.65)
-        edge = round(step * 2.5 + size * .5)
-        panel = canvas.create_rectangle(x-edge, y, x+edge, y, fill=BACKGROUND, width=0)
-        canvas.create_text(x, y+size, text=f"{name}  ·  {len(filled)}/5    小计 {sum(filled):.2f}",
-                           fill=MAIN_COLOR, font=title)
-        for i, value in enumerate(values):
-            cx = x + (i-2)*step
-            color = MAIN_COLOR if i == selected else WHITE if value is not None else POTENTIAL_COLOR
-            canvas.create_rectangle(cx-step//2+2, y+size*2, cx+step//2-2, y+size*4.8,
-                                    fill="#21374A" if value is not None else "#192533", width=0)
-            canvas.create_text(cx, y+size*2.72, text=f"{i+1} 槽", fill=color, font=body)
-            canvas.create_text(cx, y+size*4, text="—" if value is None else f"{value:.2f}",
-                               fill=color, font=title)
-        note = canvas.create_text(x, y+size*5.2, anchor="n", text=hint, width=edge*2-size,
-                                  justify="center", fill=WHITE, font=body)
-        canvas.coords(panel, x-edge, y, x+edge, canvas.bbox(note)[3]+size//2)
+        filled = [row for row in rows if row]
+        total = round(sum(row[2] for row in filled), 2)
+        if len(filled) == 5:
+            grade, color = loadout_grade(total)
+            summary = f"总分 {total:.2f} · {grade}"
+        else:
+            color = MAIN_COLOR
+            summary = f"{len(filled)}/5  小计 {total:.2f}"
+        edge = size * 9
+        left, right = x-edge, x+edge
+        panel = canvas.create_rectangle(left, y, right, y, fill=BACKGROUND, width=0)
+        canvas.create_text(left+size*.7, y+size, text=name, anchor="w", fill=WHITE, font=title)
+        canvas.create_text(right-size*.7, y+size, text=summary, anchor="e", fill=color, font=title)
+        columns = (2, 7, 12.4, 16.25)
+        for offset, label in zip(columns, ("COST", "主词条", "评分", "评级")):
+            canvas.create_text(left+size*offset, y+size*2.75, text=label, fill=POTENTIAL_COLOR, font=body)
+        for i, row in enumerate(rows):
+            cy = y+size*(4.35+i*1.65)
+            active = i == selected and len(filled) < 5
+            if active or i % 2 == 0:
+                canvas.create_rectangle(left, cy-.8*size, right, cy+.8*size,
+                                        fill="#214447" if active else "#1D3042", width=0)
+            if row:
+                cost, main, points = row
+                level, ink = score_grade(points, limits)
+                cells = (cost, main.partition(" ")[0], f"{points:.2f}", level)
+            else:
+                cells = ("—", f"槽位{i+1}", "—", "—")
+                ink = POTENTIAL_COLOR
+            for j, (offset, value) in enumerate(zip(columns, cells)):
+                canvas.create_text(left+size*offset, cy, text=value, fill=ink if j == 3 or not row else WHITE,
+                                   font=title if row and j >= 2 else body)
+        note = canvas.create_text(x, y+size*12.15, anchor="n", text=hint, width=edge*2-size,
+                                  justify="center", fill=STOP_COLOR if hint == "保存失败" else MAIN_COLOR, font=body)
+        canvas.coords(panel, left, y, right, canvas.bbox(note)[3]+size//2)
 
     def hide(self):
         self.tuning_base = None
