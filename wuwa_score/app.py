@@ -42,6 +42,23 @@ PROJECT_URL = "https://wuwa.icehe.life/wuwa-score"
 AUTHOR_URL = "https://wuwa.icehe.life/wuwa-score"
 
 
+MODIFIERS = {17: ("Ctrl", 2), 18: ("Alt", 1), 16: ("Shift", 4)}
+KEY_NAMES = {key: chr(key) for key in range(48, 58)}
+KEY_NAMES.update({key: chr(key) for key in range(65, 91)})
+KEY_NAMES.update({111 + number: f"F{number}" for number in range(1, 25)})
+KEY_NAMES.update({96 + number: f"Num{number}" for number in range(10)})
+KEY_NAMES.update({32: "Space", 33: "PageUp", 34: "PageDown", 35: "End", 36: "Home", 45: "Insert"})
+KEY_CODES = {name: key for key, name in KEY_NAMES.items()}
+
+
+def shortcut_keys(choice):
+    *prefix, name = choice.split(" + ")
+    modifiers = tuple(key for key, (label, _) in MODIFIERS.items() if label in prefix)
+    if name not in KEY_CODES or len(modifiers) != len(prefix):
+        return ()
+    return (*modifiers, KEY_CODES[name])
+
+
 def work_areas(root):
     """Windows monitor work areas in virtual desktop coordinates, primary first."""
     if sys.platform == "win32":
@@ -124,15 +141,9 @@ class ScoreWindow:
         switches = dict(topmost=True, overlay_enabled=True, prefer_gpu=True)
         (self.saved_template, self.saved_auto_match, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
-        self.shortcuts = {"未绑定": ()}
-        for prefix, modifiers in (("Ctrl + Alt", (17, 18)), ("Ctrl + Shift", (17, 16)), ("Alt + Shift", (18, 16))):
-            for number in range(1, 12):
-                if prefix == "Ctrl + Alt" and number in (7, 8, 9, 10, 11):
-                    continue
-                self.shortcuts[f"{prefix} + F{number}"] = (*modifiers, 111 + number)
-        self.rescan_key = switches.get("rescan_key") or "未绑定"
-        if self.rescan_key not in self.shortcuts:
-            self.rescan_key = "未绑定"
+        self.rescan_key = switches.get("rescan_key") or "F8"
+        if self.rescan_key != "未绑定" and not shortcut_keys(self.rescan_key):
+            self.rescan_key = "F8"
         self.depth = switches.get("depth", tuning.DEFAULT_DEPTH)
         self.strategy = switches.get("strategy", tuning.DEFAULT_STRATEGY)
         self.custom_weights = switches.get("custom_weights", tuning.DEFAULT_WEIGHTS)
@@ -617,29 +628,51 @@ class ScoreWindow:
         )
         self.gpu_button.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
-        self.shortcut_box = ttk.Combobox(recognition, style="Score.TCombobox", state="readonly",
-                                         width=19, values=list(self.shortcuts))
-        self.shortcut_box.set(self.rescan_key)
-        pair(tk.Label(recognition, text="重新识别快捷键", bg=PANEL, fg=TEXT, font=(FONT, 9)),
+        self.shortcut_box = ttk.Entry(recognition, style="Score.TEntry", state="readonly",
+                                      width=19, cursor="hand2", takefocus=True)
+        self.shortcut_text = tk.StringVar(value=self.rescan_key)
+        self.shortcut_box.configure(textvariable=self.shortcut_text)
+        pair(tk.Label(recognition, text="重新识别快捷键", anchor="w", bg=PANEL, fg=TEXT, font=(FONT, 9)),
              self.shortcut_box, 2)
-        self.shortcut_box.bind("<<ComboboxSelected>>", self.change_shortcut)
+        self.shortcut_box.bind("<Button-1>", self.begin_shortcut)
+        self.shortcut_box.bind("<FocusIn>", self.begin_shortcut)
+        self.shortcut_box.bind("<FocusOut>", lambda _: self.shortcut_text.set(self.rescan_key))
+        self.shortcut_box.bind("<KeyPress>", self.change_shortcut)
+
+    def begin_shortcut(self, event):
+        self.shortcut_box.focus_set()
+        self.shortcut_text.set("按键录入 · Del 清除")
+        return "break"
 
     def change_shortcut(self, event):
-        choice = self.shortcut_box.get()
-        keys = self.shortcuts[choice]
-        if keys:
+        key = event.keycode
+        if key == 27:
+            self.root.focus_set()
+            return "break"
+        if key == 9:
+            return
+        if key == 46:
+            choice = "未绑定"
+        elif key in KEY_NAMES:
             user = ctypes.windll.user32
-            modifiers = sum({16: 4, 17: 2, 18: 1}[key] for key in keys[:-1])
-            if not user.RegisterHotKey(None, 0x5753, modifiers, keys[-1]):
-                self.shortcut_box.set(self.rescan_key)
+            held = [vk for vk in MODIFIERS if user.GetAsyncKeyState(vk) & 0x8000]
+            choice = " + ".join([MODIFIERS[vk][0] for vk in held] + [KEY_NAMES[key]])
+            modifiers = sum(MODIFIERS[vk][1] for vk in held)
+            if not user.RegisterHotKey(None, 0x5753, modifiers, key):
+                self.root.focus_set()
                 messagebox.showwarning("重新识别", "系统无法注册该快捷键，请换一个组合。", parent=self.root)
-                return
+                return "break"
             user.UnregisterHotKey(None, 0x5753)
+        else:
+            return "break"
         self.rescan_key = choice
+        self.shortcut_text.set(choice)
+        self.root.focus_set()
         self.save_preferences()
+        return "break"
 
     def check_rescan(self):
-        keys = self.shortcuts[self.rescan_key]
+        keys = shortcut_keys(self.rescan_key)
         if not keys:
             return
         pressed = ctypes.windll.user32.GetAsyncKeyState
@@ -1149,7 +1182,7 @@ class ScoreWindow:
         elif self.analyzing and monotonic() < self.retry_until:
             self.overlay.show(self.game, status="正在重新识别…")
         elif self.analyzing and monotonic() - self.scan_wait >= 3:
-            hint = (f"按 {self.rescan_key} 重新识别" if self.shortcuts[self.rescan_key]
+            hint = (f"按 {self.rescan_key} 重新识别" if shortcut_keys(self.rescan_key)
                     else "可在设置中绑定重新识别快捷键")
             self.overlay.show(self.game, status=hint)
         elif self.analyzing and self.pending_left:
