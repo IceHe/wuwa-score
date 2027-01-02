@@ -39,7 +39,7 @@ class Loadout:
         if wearer and role != wearer:
             return "装配者与当前角色不符，未收录"
         if self.role and role != self.role:
-            return "角色已切换，重新识别可开始新一套"
+            return "角色不一致，未收录"
         template = self.template or manual or template_for_role_id(role)
         points = current_points(template, echo)
         if points is None:
@@ -114,34 +114,50 @@ class LoadoutWindow:
             if i:
                 self.rows.append(cells)
         self.note = tk.Label(body, bg=BG, fg=MUTED, font=(FONT, 10), justify="left", anchor="w", height=2)
-        self.note.pack(fill="x", pady=12)
-        actions = tk.Frame(body, bg=BG)
-        actions.pack(fill="x")
-        for label, command in (("重新识别", self.start), ("关闭", self.close)):
-            ttk.Button(actions, text=label, style="Score.TButton", command=command).pack(
-                side="left", fill="x", expand=True, padx=3)
+        self.note.pack(fill="x", pady=(12, 0))
         self.start()
-
-    def start(self):
-        self.data = Loadout()
-        self.live = True
-        self.history.set("查看已保存角色")
-        self.final_echo = None
-        self.selected = None
-        self.hint = "进入共鸣者 → 声骸，逐个点击左侧五个槽位"
-        self.refresh()
         self.owner.rescan.set()
 
+    def start(self, role=""):
+        self.data = Loadout(role=role)
+        self.live = True
+        self.history.set("查看已保存角色")
+        self.last_echo = None
+        self.selected = None
+        self.hint = "进入共鸣者 → 声骸，逐个点击左侧五个槽位"
+        if role:
+            self.hint = "请逐个点击左侧已装配的声骸"
+        self.refresh()
+
+    def select_role(self, role):
+        if template_for_role_id(role) and (not self.live or role != self.data.role):
+            self.start(role)
+
     def observe(self, echo, *, source=None):
-        # Late detail OCR may fill the final name, but must never replace a completed slot.
-        complete = len(self.data.slots) == 5
-        if not self.live or (complete and (source is not self.final_echo or not echo.echo_name)):
-            return
-        manual = None if self.owner.auto_match else self.owner.manual_template
-        self.hint = self.data.collect(echo, manual)
-        self.selected = None if self.hint else echo.equipped_slot
+        # A delayed name belongs only to the slot we just accepted.
+        if source is not None:
+            if not self.live or source is not self.last_echo or not echo.echo_name:
+                return
+            self.data.slots[source.equipped_slot]["name"] = echo.echo_name
+        else:
+            manual = None if self.owner.auto_match else self.owner.manual_template
+            role = echo.context_role_id or role_for_equipped_names(echo.equipped_names)
+            if not self.live or (role and role != self.data.role):
+                # Fast transitions can skip the roster. Validate the first worn
+                # Echo before discarding progress, including wearer and slot.
+                candidate = Loadout()
+                if candidate.collect(echo, manual):
+                    return
+                self.start(candidate.role)
+                self.data = candidate
+                self.hint = ""
+            elif len(self.data.slots) == 5:
+                return
+            else:
+                self.hint = self.data.collect(echo, manual)
+            self.last_echo = None if self.hint else echo
+            self.selected = None if self.hint else echo.equipped_slot
         if len(self.data.slots) == 5:
-            self.final_echo = echo
             try:
                 self.data.save(self.path)
                 self.hint = "整套已自动保存，可在右上角查看"

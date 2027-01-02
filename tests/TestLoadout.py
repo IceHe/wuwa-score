@@ -51,15 +51,55 @@ class TestLoadout(unittest.TestCase):
                              (195, "SS"), (210, "SSS")):
             self.assertEqual(loadout_grade(score)[0], label)
 
-    def test_window_overlay_and_saved_record(self):
+    def make_window(self):
         root = tk.Tk()
         root.withdraw()
         self.addCleanup(root.destroy)
         owner = SimpleNamespace(root=root, limits=DEFAULT_LIMITS, auto_match=True, topmost=tk.BooleanVar(value=False),
                                 rescan=Mock(), refresh_overlay=Mock())
         path = Path(self.enterContext(TemporaryDirectory())) / "loadouts.json"
-        window = LoadoutWindow(owner, path)
-        overlay = ScoreOverlay(root)
+        return LoadoutWindow(owner, path)
+
+    def test_auto_switch_during_collection_and_after_save(self):
+        window = self.make_window()
+        old = sample(0)
+        window.observe(old)
+        window.select_role("1312")
+        self.assertEqual(list(window.data.slots), [0])
+        for changes in (dict(review="复核中"), dict(equipped_slot=None), dict(equipped_names=("锁暝",))):
+            window.observe(replace(old, context_role_id="1511", **changes))
+            self.assertEqual(window.data.role, "1312")
+        window.select_role("1511")
+        self.assertEqual(window.data.slots, {})
+        for slot in range(5):
+            window.observe(replace(sample(slot), context_role_id="1511"))
+        self.assertTrue(window.data.saved)
+        window.select_role("1511")
+        self.assertEqual(len(window.data.slots), 5)
+        window.observe(sample(3))
+        self.assertEqual(window.data.role, "1312")
+        self.assertEqual(list(window.data.slots), [3])
+        window.observe(replace(old, echo_name="过期名称"), source=old)
+        self.assertEqual(list(window.data.slots), [3])
+        self.assertIn("1511", read_records(window.path))
+        window.owner.rescan.set.assert_called_once()
+
+    def test_history_returns_to_live_on_new_role(self):
+        window = self.make_window()
+        for i in range(5):
+            window.observe(sample(i))
+        window.list_saved()
+        window.history.current(0)
+        window.show_saved(None)
+        window.observe(replace(sample(2), context_role_id=None, equipped_names=("露西",)))
+        self.assertTrue(window.live)
+        self.assertEqual(window.data.role, "1511")
+        self.assertEqual(list(window.data.slots), [2])
+
+    def test_window_overlay_and_saved_record(self):
+        window = self.make_window()
+        owner, path = window.owner, window.path
+        overlay = ScoreOverlay(owner.root)
         canvas = overlay.canvas
 
         def texts():

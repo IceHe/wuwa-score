@@ -39,6 +39,7 @@ class Update:
     started: float | None = field(default=None, compare=False)
     queued: float | None = field(default=None, compare=False)
     detail: object = field(default=None, compare=False, repr=False)
+    selected_role: str | None = None
 
 
 @dataclass(frozen=True)
@@ -480,7 +481,9 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
             scored = pending = None
             missed = 0
             retry_transition = prefer_tuning = False
-            publish(Update("请打开声骸详情、强化或唤取页面", clear=True))
+            # Only a confirmed portrait can start a new set before a slot is opened.
+            role = reader.resonator.slot_role if reader.resonator.confirmed else None
+            publish(Update("请打开声骸详情、强化或唤取页面", clear=True, selected_role=role))
             stop.wait(WATCH_INTERVAL)
             continue
         if echo is not None and isinstance(reader.resonator.pending_role, str) and echo.anchors[0].left > .5:

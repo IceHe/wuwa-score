@@ -1139,6 +1139,8 @@ class ScoreWindow:
                 continue
             timings.end("ui_queue", update.queued)
             painted = update
+            if self.loadout and update.selected_role:
+                self.loadout.select_role(update.selected_role)
             self.status.set(update.status)
             if update.left_only:
                 self.pending_left = update.left_only
