@@ -170,14 +170,21 @@ class ResonatorTracker:
     def confirmed(self):
         return self.role if self.matches >= 2 else None
 
-    def open_slot(self, names, image, selected_card):
+    def open_slot(self, names, image, selected_card, *, worn=False):
         # A backpack selection never locks the next card to this wearer.
+        role = role_for_equipped_names(names)
         if not self.active:
             self.slot_role = self.rover = self.pending_role = None
+        elif worn and role and role != self.slot_role:
+            # A highlighted slot with 卸下 belongs to the selected character.
+            # This can recover a roster change missed during a fast transition.
+            self.reset()
+            self.active = True
+            self.slot_role = role
+            return role
         elif self.slot_role and not self.rover:
             return self.slot_role
 
-        role = role_for_equipped_names(names)
         if role and not self.rover:
             if self.active:
                 self.slot_role = role

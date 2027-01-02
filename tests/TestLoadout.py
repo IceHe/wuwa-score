@@ -34,6 +34,33 @@ class TestLoadout(unittest.TestCase):
             reader._read_boxes = Mock(return_value=[TextBox(action, .8, .91, .94, .012)])
             self.assertEqual(expected, reader.read(image, prefer_tuning=False).equipped_slot)
 
+    def test_worn_slot_recovers_missed_switch_from_qiuyuan_to_anna(self):
+        window = self.make_window()
+        for slot in range(5):
+            window.observe(replace(sample(slot), context_role_id="1411"))
+        self.assertTrue(window.data.saved)
+        with patch("wuwa_score.ocr.DetailOcr"):
+            reader = EchoReader()
+        reader.fast_enabled = False
+        reader.resonator.active = True
+        reader.resonator.slot_role = reader.resonator.role = "1411"
+        reader.resonator.matches = 3
+        reader._left_header = Mock(return_value={"COST", "12/12"})
+        reader._read_panel = Mock(return_value=replace(sample(0), equipped_slot=None))
+        image = Image.new("RGB", (1600, 900))
+        ImageDraw.Draw(image).ellipse((46, 160, 138, 252), outline="#f5ea9c", width=3)
+        for action, expected in (("替换", "仇远"), ("卸下", "安娜")):
+            reader._read_boxes = Mock(return_value=[TextBox(t, .8, .91, .94, .012)
+                                                    for t in ("安娜装配中", action)])
+            echo = reader.read(image, prefer_tuning=False)
+            window.observe(echo)
+            self.assertEqual(echo.automatic_template, expected)
+            self.assertEqual(window.data.template, expected)
+        self.assertEqual(list(window.data.slots), [0])
+        self.assertEqual(window.data.role, "1213")
+        self.assertIn("1411", read_records(window.path))
+        self.assertIsNone(reader.resonator.confirmed)
+
     def test_collect_once_per_slot_and_one_role(self):
         data = Loadout()
         for slot in (2, 2, 1, 0):

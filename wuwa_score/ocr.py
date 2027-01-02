@@ -456,10 +456,10 @@ class EchoReader:
                     badge = image.crop((right_edge, badge_top, width, round(height * 0.96)))
                     boxes = self._read_boxes("equipped", badge, height, top=badge_top, scale=1.5)
                 self.equipped_names = find_equipped_names(boxes)
-                self.resonator.open_slot(self.equipped_names, image, _selected_card)
                 # The highlight stays on the slot even while previewing a replacement.
                 if any(box.text in {"卸下", "卸下声骸"} for box in boxes):
                     slot = equipped_slot(image.crop(slot_bounds(width, height)))
+                self.resonator.open_slot(self.equipped_names, image, _selected_card, worn=slot is not None)
             return replace(echo, equipped_slot=slot, comparison_left=left, comparison_pending=side == "right" and left is None,
                            equipped_names=self.equipped_names, context_role_id=self.resonator.slot_role)
         self.equipped_names = ()
