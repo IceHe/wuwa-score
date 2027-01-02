@@ -314,18 +314,18 @@ class ScoreOverlay:
         x, y = round(width * .44), round(height * .095)
         filled = [row for row in rows if row]
         total = round(sum(row[2] for row in filled), 2)
-        if len(filled) == 5:
-            grade, color = loadout_grade(total)
-            summary = f"总分 {total:.2f} · {grade}"
-        else:
-            color = MAIN_COLOR
-            summary = f"{len(filled)}/5  小计 {total:.2f}"
         edge = size * 9
         left, right = x-edge, x+edge
+        columns = (2, 7, 12.4, 16.25)
         panel = canvas.create_rectangle(left, y, right, y, fill=BACKGROUND, width=0)
         canvas.create_text(left+size*.7, y+size, text=name, anchor="w", fill=WHITE, font=title)
-        canvas.create_text(right-size*.7, y+size, text=summary, anchor="e", fill=color, font=title)
-        columns = (2, 7, 12.4, 16.25)
+        if len(filled) == 5:
+            grade, color = loadout_grade(total)
+            for offset, value in zip(columns[1:], ("总分", f"{total:.2f}", grade)):
+                canvas.create_text(left+size*offset, y+size, text=value, fill=color, font=title)
+        else:
+            summary = f"{len(filled)}/5  小计 {total:.2f}"
+            canvas.create_text(right-size*.7, y+size, text=summary, anchor="e", fill=MAIN_COLOR, font=title)
         for offset, label in zip(columns, ("COST", "主词条", "评分", "评级")):
             canvas.create_text(left+size*offset, y+size*2.75, text=label, fill=POTENTIAL_COLOR, font=body)
         for i, row in enumerate(rows):

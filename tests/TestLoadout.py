@@ -152,6 +152,13 @@ class TestLoadout(unittest.TestCase):
         self.assertEqual(len(read_records(path)["1312"]["slots"]), 5)
         labels = texts()
         self.assertIn("评级", labels)
+        summary = ("总分", f"{window.data.total:.2f}", loadout_grade(window.data.total)[0])
+        positions = [(canvas.itemcget(i, "text"), canvas.coords(i))
+                     for i in canvas.find_all() if canvas.type(i) == "text"]
+        for value, column in zip(summary, ("主词条", "评分", "评级")):
+            header_x, header_y = next(coords for text, coords in positions if text == column)
+            self.assertTrue(any(text == value and x == header_x and y < header_y
+                                for text, (x, y) in positions))
         self.assertEqual(window.grade.cget("text"), loadout_grade(window.data.total)[0])
         for i, item in window.data.slots.items():
             grade = score_grade(item["points"], owner.limits)[0]
