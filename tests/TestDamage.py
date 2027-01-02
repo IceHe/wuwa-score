@@ -74,9 +74,39 @@ class TestDamage(unittest.TestCase):
         self.assertIn("三链", str(calculate(replace(req, chain=3))))
         self.assertEqual(calculate(prepare(sample("1110"))[0])[0].crit, "—")
 
+    def test_restore_without_rechecking(self):
+        data = sample()
+        record = dict(slots=list(data.slots.values()), template=data.template, saved="today")
+        original = calculate(prepare(data)[0])
+        for item in record["slots"]:
+            del item["secondary"]
+        del data.slots[1]["set"]
+        data.slots[2]["name"] = ""
+        restored = Loadout.restore(data.role, record)
+        self.assertEqual(restored.slots[1]["set"], "凝夜白霜")
+        self.assertEqual(calculate(prepare(restored)[0]), original)
+        self.assertNotIn("set", data.slots[1])
+        del data.slots[0]["set"]
+        data.slots[3]["stats"].pop()
+        partial = Loadout.restore(data.role, record)
+        self.assertIn("待补录槽位 1、4", prepare(partial)[1])
+
+    def test_rescore_preserves_details(self):
+        data = sample()
+        rows = tuple(StatRow(name, float(value.rstrip("%")), value)
+                     for name, value in (text.split() for text in data.slots[0]["stats"]))
+        echo = Echo(3, (StatRow("冷凝伤害加成", 30, "30.0%"),), rows,
+                    context_role_id=data.role, equipped_slot=0)
+        data.slots[0]["points"] = 0
+        self.assertFalse(data.collect(echo))
+        self.assertEqual(data.slots[0]["name"], "振铎乐师")
+        self.assertEqual(data.slots[0]["set"], "凝夜白霜")
+        self.assertTrue(prepare(data)[0])
+
     def test_window(self):
         root = tk.Tk()
-        root.withdraw()
+        root.attributes("-alpha", 0)
+        root.update()
         self.addCleanup(root.destroy)
         path = Path(self.enterContext(TemporaryDirectory()))
         owner = SimpleNamespace(root=root, limits=DEFAULT_LIMITS, topmost=tk.BooleanVar(value=False),
@@ -87,6 +117,7 @@ class TestDamage(unittest.TestCase):
         data.save(path / "123456789.json")
         window = LoadoutWindow(owner, path)
         self.addCleanup(window.close)
+        window.window.attributes("-alpha", 0)
         panel = window.damage_panel
         window.set_account("123456789")
         window.select_role("1102")
@@ -134,6 +165,15 @@ class TestDamage(unittest.TestCase):
         self.assertEqual(window.data.damage, expected)
         wait()
         self.assertEqual(panel.selected.key, chosen)
+        self.assertEqual(window.sets.cget("text"), "凝夜白霜 × 5")
+        win = window.window
+        width, height = win.minsize()
+        win.geometry(f"{width + 30}x{height}")
+        root.update()
+        self.assertTrue(panel.scroll.winfo_manager())
+        win.geometry(f"{width + 30}x{height + 6 * panel.row_height}")
+        root.update()
+        self.assertFalse(panel.scroll.winfo_manager())
         self.assertEqual(read_records(window.path)["1102"]["damage"]["rank"], 4)
         window.select_role("1213")
         self.assertIsNone(panel.selected)

@@ -33,6 +33,7 @@ class DamagePanel:
         self.chain, self.rank, self.weapon = boxes
         style = ttk.Style(parent)
         row_height = max(24, round(parent.winfo_fpixels("1p") * 18))
+        self.row_height = row_height
         style.configure("Damage.Treeview", background=BG, fieldbackground=BG, foreground=TEXT,
                         rowheight=row_height, font=(FONT, 10), borderwidth=0)
         style.map("Damage.Treeview", background=[("selected", "#214447")], foreground=[("selected", ACCENT)])
@@ -40,11 +41,12 @@ class DamagePanel:
         table = tk.Frame(parent, bg=BG)
         table.pack(fill="both", expand=True, pady=(5, 0))
         self.tree = tree = ttk.Treeview(table, show="headings", columns=("group", "title", "crit", "expected"),
-                                       height=max(3, min(7, (parent.winfo_screenheight() - 530) // row_height)), style="Damage.Treeview", selectmode="browse")
-        scroll = ttk.Scrollbar(table, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
-        tree.pack(side="left", fill="both", expand=True)
+                                       height=7, style="Damage.Treeview", selectmode="browse")
+        table.columnconfigure(0, weight=1)
+        table.rowconfigure(0, weight=1)
+        self.scroll = ttk.Scrollbar(table, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=self.scroll_range)
+        tree.grid(row=0, column=0, sticky="nsew")
         for key, label, width in zip(tree["columns"], ("类型", "技能 / 配队", "暴击", "期望"), (3, 10, 5, 5)):
             tree.heading(key, text=label)
             tree.column(key, width=width * row_height, stretch=key == "title",
@@ -54,6 +56,13 @@ class DamagePanel:
         self.status = tk.Label(parent, bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
         self.status.pack(fill="x", pady=(4, 0))
         parent.bind("<Destroy>", self.close)
+
+    def scroll_range(self, first, last):
+        self.scroll.set(first, last)
+        if float(first) <= 0 and float(last) >= 1:
+            self.scroll.grid_remove()
+        else:
+            self.scroll.grid(row=0, column=1, sticky="ns")
 
     def close(self, event=None):
         if self.timer:
@@ -148,6 +157,11 @@ class DamagePanel:
         if not rows:
             self.status.configure(text="当前配置暂无可用条目")
             return
+        # Tk follows the requested height until the user chooses a size.
+        win = self.owner.window
+        chrome = win.winfo_reqheight() - int(self.tree["height"]) * self.row_height
+        available = min(win.maxsize()[1], win.winfo_screenheight() - 90) - chrome
+        self.tree.configure(height=max(3, min(max(7, len(rows)), available // self.row_height)))
         rows = sorted(rows, key=lambda row: row.team)
         for row in rows:
             kind = "配队" if row.team else "治疗" if "治疗" in row.title else "单人"

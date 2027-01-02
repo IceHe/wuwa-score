@@ -72,13 +72,51 @@ def _echo_index():
             for key, (label, cost, sets) in catalog()["echoes"].items() for group in sets}
 
 
-def _piece(item):
+def same_stats(previous, item):
+    """Scoring adjustments and OCR number formatting do not change an Echo."""
+    if previous.get("cost") != item["cost"]:
+        return False
+
+    def signature(piece):
+        for text in (piece["main"], *piece["stats"]):
+            name, value = _prop(text)
+            yield name, float(value.rstrip("%")), value.endswith("%")
+
+    try:
+        return tuple(signature(previous)) == tuple(signature(item))
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def restore_details(item):
+    """Recover only unambiguous information from pre-damage archives."""
+    if not item.get("secondary") and len(item["stats"]) == 5:
+        # Five unlocked substats guarantee level 25.
+        from .scoring import MAX_MAINSTAT_VALUES
+        name, value = next(iter(MAX_MAINSTAT_VALUES[item["cost"]][1].items()))
+        item["secondary"] = f"{name} {value:g}"
+    if not item.get("set") and item["name"]:
+        try:
+            db = catalog()
+        except (OSError, ValueError):
+            return
+        groups = [name for name, group in db["sets"].items()
+                  if (item["name"].replace("·", ""), item["cost"], group) in _echo_index()]
+        if len(groups) == 1:
+            item["set"] = groups[0]
+
+
+def _piece(item, primary):
     db = catalog()
     name = item["name"].replace("·", "")
     group = item["set"]
     group_id = db["sets"][group]
     cost = item["cost"]
-    key, label = _echo_index()[name, cost, group_id]
+    if not primary and not name:
+        # Only the first slot supplies the active Echo skill.
+        key, label = 0, ""
+    else:
+        key, label = _echo_index()[name, cost, group_id]
     main = (_prop(item["main"]), _prop(item["secondary"]))
     return key, label, cost, group_id, group, main, tuple(map(_prop, item["stats"]))
 
@@ -90,13 +128,13 @@ def prepare(data):
     pieces, pending, missing = [], [], set()
     for i in range(5):
         try:
-            pieces.append(_piece(data.slots[i]))
+            pieces.append(_piece(data.slots[i], primary=i == 0))
         except (KeyError, TypeError, AttributeError, ValueError):
             pending.append(str(i + 1))
             item = data.slots.get(i, {})
             if item:
                 for key, label in (("name", "名称"), ("set", "套装"), ("secondary", "第二主词条")):
-                    if not item.get(key):
+                    if not item.get(key) and (key != "name" or i == 0):
                         missing.add(label)
     if pending:
         reason = "缺少" + "、".join(sorted(missing)) if missing else "请点开声骸详情"

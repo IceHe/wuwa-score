@@ -1,4 +1,5 @@
 """Collect one confirmed equipped Echo per slot, using a single scoring template."""
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -8,7 +9,7 @@ import tkinter as tk
 from tempfile import TemporaryDirectory
 from tkinter import ttk
 
-from .damage import Settings
+from .damage import Settings, same_stats, restore_details
 from .damage_panel import DamagePanel
 from .convene import _player_id
 from .overlay import loadout_grade, score_grade
@@ -63,14 +64,15 @@ class Loadout:
         item = dict(cost=echo.cost, main=row.stat_name + " " + row.value_text,
                     points=points, stats=[f"{r.stat_name} {r.value_text}" for r in echo.sub_rows])
         previous = self.slots.get(slot, {})
-        same = all(previous.get(key) == value for key, value in item.items())
+        same = same_stats(previous, item)
         item["name"] = echo.echo_name or (previous.get("name", "") if same else "")
-        same = same and previous.get("name") == item["name"]
+        same = same and previous["name"].replace("·", "") == item["name"].replace("·", "")
         item["set"] = echo.set_name or (previous.get("set", "") if same else "")
         item["secondary"] = previous.get("secondary", "") if same else ""
         if len(echo.main_rows) == 2:
             fixed = echo.main_rows[1]
             item["secondary"] = fixed.stat_name + " " + fixed.value_text
+        restore_details(item)
         self.slots[slot] = item
         return ""
 
@@ -79,11 +81,13 @@ class Loadout:
         if not isinstance(record, dict) or not isinstance(record.get("slots"), list) or len(record["slots"]) != 5:
             raise ValueError("Invalid loadout slots")
         slots = {i: item for i, item in enumerate(record["slots"]) if item is not None}
-        for item in slots.values():
+        for i, item in slots.items():
             if (not isinstance(item, dict) or item.get("cost") not in (1, 3, 4)
                     or not isinstance(item.get("main"), str) or not isinstance(item.get("name"), str)
                     or not isinstance(item.get("points"), (int, float)) or not isinstance(item.get("stats"), list)):
                 raise ValueError("Invalid saved Echo")
+            slots[i] = item.copy()
+            restore_details(slots[i])
         return cls(role, record["template"], slots, record["saved"], Settings.restore(record.get("damage")))
 
     def save(self, path, *, settings_only=False):
@@ -126,7 +130,7 @@ class LoadoutWindow:
         win.attributes("-topmost", owner.topmost.get())
         win.protocol("WM_DELETE_WINDOW", self.close)
         win.bind("<Escape>", lambda _: self.close())
-        win.resizable(False, False)
+        win.resizable(True, True)
         body = tk.Frame(win, bg=BG, padx=18, pady=16)
         body.pack(fill="both", expand=True)
         bar = tk.Frame(body, bg=BG)
@@ -147,6 +151,8 @@ class LoadoutWindow:
         self.grade.pack(side="left", padx=8)
         self.progress = tk.Label(summary, bg=PANEL, fg=TEXT, justify="right", font=(FONT, 10))
         self.progress.pack(side="right")
+        self.sets = tk.Label(summary, bg=PANEL, fg=TEXT, font=(FONT, 10), width=1)
+        self.sets.pack(side="left", expand=True, fill="x", padx=6)
         self.rows = []
         for i in range(6):
             bg = PANEL if i % 2 else BG
@@ -156,7 +162,7 @@ class LoadoutWindow:
             for j, (label, width) in enumerate(zip(("槽位", "COST", "声骸", "主词条", "评分", "评级"), (5, 6, 17, 19, 8, 6))):
                 cell = tk.Label(line, bg=bg, text=label, width=width, anchor=("w" if j in (2, 3) else "center"),
                                 fg=MUTED, font=(FONT, 10))
-                cell.pack(side="left", padx=4)
+                cell.pack(side="left", padx=4, expand=j in (2, 3), fill="x")
                 cells.append(cell)
             if i:
                 self.rows.append(cells)
@@ -164,6 +170,9 @@ class LoadoutWindow:
         self.note = tk.Label(body, bg=BG, fg=MUTED, font=(FONT, 10), justify="left", anchor="w", height=1)
         self.note.pack(fill="x", pady=(4, 0))
         self.start()
+        win.update_idletasks()
+        # Reserve the controls and at least three damage rows when resizing.
+        win.minsize(win.winfo_reqwidth(), win.winfo_reqheight() - 4 * self.damage_panel.row_height)
 
     def set_account(self, account):
         if not account or not _player_id(account):
@@ -195,7 +204,7 @@ class LoadoutWindow:
                 if record:
                     self.data = Loadout.restore(role, record)
                     if self.data.slots:
-                        self.hint = "已载入存档 · 点击槽位更新"
+                        self.hint = "已载入存档 · 保存于 " + self.data.saved
             except (ValueError, OSError, KeyError, TypeError):
                 self.hint = "读取记录失败"
         self.refresh()
@@ -239,10 +248,11 @@ class LoadoutWindow:
             return
         item = self.data.slots[source.equipped_slot]
         name = name or item["name"]
-        group = group or (item.get("set", "") if name == item["name"] else "")
+        group = group or (item.get("set", "") if name.replace("·", "") == item["name"].replace("·", "") else "")
         if (item["name"], item.get("set")) == (name, group):
             return
         item.update(name=name, set=group)
+        restore_details(item)
         self.save_slot(source.equipped_slot)
 
     def observe(self, echo, *, source=None):
@@ -337,6 +347,8 @@ class LoadoutWindow:
         self.grade.config(text=grade, fg=color)
         cost = sum(s["cost"] for s in data.slots.values())
         self.progress.config(text=f"{count} / 5 件    COST {cost} / 12\n评分模板  {data.template or '等待识别'}")
+        sets = Counter(item["set"] for item in data.slots.values() if item.get("set"))
+        self.sets.config(text="\n".join(f"{label} × {n}" for label, n in sets.most_common()))
         for i, cells in enumerate(self.rows):
             item = data.slots.get(i)
             values = (i+1, "—", "待识别", "—", "—", "—")
