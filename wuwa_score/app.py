@@ -545,7 +545,7 @@ class ScoreWindow:
             left.grid(row=row, column=0, sticky="ew", padx=(0, 5), pady=(gap, 0))
             right.grid(row=row, column=1, sticky="ew", padx=(5, 0), pady=(gap, 0))
 
-        goals = self.section(self.settings, "评分设置", heading_columns=1)
+        goals = self.section(self.settings, "声骸评分", heading_columns=1)
         self.target_input = tk.StringVar(value=f"{self.target:g}")
         tk.Label(goals, text="目标分（0–50）", bg=PANEL, fg=TEXT, font=(FONT, 9)).grid(
             row=1, column=0, sticky="w", pady=(8, 4))
@@ -553,17 +553,21 @@ class ScoreWindow:
         pair(self.target_entry,
              ttk.Button(goals, text="应用设置", style="Apply.Score.TButton", command=self.apply_goals), 2, gap=0)
         self.target_entry.bind("<Return>", self.apply_goals)
+        ttk.Button(goals, text="声骸评分等级", style="Score.TButton", command=self.edit_grades).grid(
+            row=0, column=1, sticky="e")
+
+        advice = self.section(self.settings, "调谐建议")
         self.strategy_input = tk.StringVar(value=self.strategy)
-        self.strategy_box = ttk.Combobox(goals, style="Score.TCombobox", state="readonly", width=12,
+        self.strategy_box = ttk.Combobox(advice, style="Score.TCombobox", state="readonly", width=12,
                                          values=(*tuning.PRESETS, "自定义"), textvariable=self.strategy_input)
-        pair(tk.Label(goals, text="调谐策略", bg=PANEL, fg=TEXT, font=(FONT, 9), anchor="w"),
-             self.strategy_box, 3)
+        pair(tk.Label(advice, text="调谐策略", bg=PANEL, fg=TEXT, font=(FONT, 9), anchor="w"),
+             self.strategy_box, 1)
         self.strategy_box.bind("<<ComboboxSelected>>", self.show_strategy)
         self.strategy_note = tk.StringVar()
-        tk.Label(goals, textvariable=self.strategy_note, bg=PANEL, fg=MUTED, font=(FONT, 9),
-                 wraplength=300, justify="left").grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        self.weight_panel = tk.Frame(goals, bg=PANEL)
-        self.weight_panel.grid(row=5, column=0, columnspan=2, sticky="ew")
+        tk.Label(advice, textvariable=self.strategy_note, bg=PANEL, fg=MUTED, font=(FONT, 9),
+                 wraplength=300, justify="left").grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.weight_panel = tk.Frame(advice, bg=PANEL)
+        self.weight_panel.grid(row=3, column=0, columnspan=2, sticky="ew")
         self.weight_inputs = []
         for column, (label, value) in enumerate(zip(("胚子", "调谐器", "特级密音筒"), self.custom_weights)):
             self.weight_panel.columnconfigure(column, weight=1)
@@ -576,17 +580,15 @@ class ScoreWindow:
             self.weight_inputs.append(field)
         self.show_strategy()
         self.depth_input = tk.StringVar(value=self.depth)
-        self.depth_box = ttk.Combobox(goals, style="Score.TCombobox", state="readonly", width=12,
+        self.depth_box = ttk.Combobox(advice, style="Score.TCombobox", state="readonly", width=12,
                                       values=tuple(tuning.DEPTHS), textvariable=self.depth_input)
-        pair(tk.Label(goals, text="推理强度", bg=PANEL, fg=TEXT, font=(FONT, 9), anchor="w"),
-             self.depth_box, 6)
+        pair(tk.Label(advice, text="推理强度", bg=PANEL, fg=TEXT, font=(FONT, 9), anchor="w"),
+             self.depth_box, 4)
         self.depth_box.bind("<<ComboboxSelected>>", self.show_depth)
         self.depth_note = tk.StringVar()
-        tk.Label(goals, textvariable=self.depth_note, bg=PANEL, fg=MUTED, font=(FONT, 9),
-                 wraplength=300, justify="left").grid(row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        tk.Label(advice, textvariable=self.depth_note, bg=PANEL, fg=MUTED, font=(FONT, 9),
+                 wraplength=300, justify="left").grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
         self.show_depth()
-        ttk.Button(goals, text="等级设置", style="Score.TButton", command=self.edit_grades).grid(
-            row=0, column=1, sticky="e")
 
         style.configure("Panel.Score.TCheckbutton", background=PANEL)
         style.map("Panel.Score.TCheckbutton", background=[("active", PANEL)])
