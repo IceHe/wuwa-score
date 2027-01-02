@@ -525,7 +525,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
         latest = take_frame()
         if latest is None or latest[1] != game:
             reader.equipped_names = equipped_names
-            reader.reset_resonator()
+            reader.reset_layouts()
             continue
         latest_signature = echo_panel_signature(latest[0], echo)
         # A tooltip may open while reading the last unobscured frame.
@@ -535,7 +535,7 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
                 or (echo.anchors[0].left > .5 and comparison_icons_visible(latest[0]) !=
                     (echo.comparison_left is not None or echo.comparison_pending))):
             reader.equipped_names = equipped_names
-            reader.reset_resonator()
+            reader.reset_layouts()
             start_switch(game, keep_left=previous is not None and previous.keep_left)
             if latest_signature.card is not None:
                 settling = game, latest_signature

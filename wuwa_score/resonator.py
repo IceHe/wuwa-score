@@ -7,6 +7,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from .scoring import role_for_equipped_names
+
 
 _HEIGHT = 768
 _STRIP_WIDTH = 115
@@ -88,16 +90,17 @@ class ResonatorTracker:
     def reset(self):
         self.role = None
         self.matches = 0
-        self.missed = 0
+        self.active = False
         self.slot_role = None
 
     def observe(self, image, portrait):
-        if self.slot_role is not None:
-            self.reset()
+        self.active = True
         role, strong = self._identify(image, portrait) if portrait is not None else (None, False)
         self.matches = self.matches + 1 if role is not None and role == self.role else int(role is not None)
         self.role = role
-        self.missed = 0
+        # Keep the selected character through missing portraits and animations.
+        if self.confirmed:
+            self.slot_role = self.confirmed
         if self.matches >= 3 and strong:
             head = _head_sample(image)
             if head.std() >= 10:
@@ -107,18 +110,12 @@ class ResonatorTracker:
     def confirmed(self):
         return self.role if self.matches >= 2 else None
 
-    def open_slot(self, equipped):
-        if not equipped:
-            self.reset()
-        self.slot_role = self.confirmed
-        self.missed = 0
+    def open_slot(self, names):
+        # Only the first known wearer can fill a missed Resonator selection.
+        # In the backpack the wearer belongs solely to the current Echo.
+        if self.active and self.slot_role is None:
+            self.slot_role = role_for_equipped_names(names)
         return self.slot_role
-
-    def missing(self):
-        # One transition frame can fall between an equipped slot and tuning.
-        self.missed += 1
-        if self.slot_role is None or self.missed >= 2:
-            self.reset()
 
     def _identify(self, image, portrait):
         ranked = _portrait_scores(portrait)

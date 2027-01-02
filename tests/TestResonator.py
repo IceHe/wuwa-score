@@ -54,20 +54,44 @@ class TestResonator(unittest.TestCase):
         self.assertEqual("丽贝卡", self.reader.read(self.blank).automatic_template)
 
         self.select("1511")
-        self.assertIsNone(self.reader.read(self.blank).automatic_template)
+        self.assertEqual("丽贝卡", self.reader.read(self.blank).automatic_template)
         self.select("1511")
         self.select("1511")
         self.assertEqual("露西", self.reader.read(self.blank).automatic_template)
 
-    def test_replacement_and_explicit_equipped_badge_take_precedence(self):
-        self.select("1308")
-        self.select("1308")
-        self.badge = labels("卸下", "露西装配中")
-        self.assertEqual("露西", self.reader.read(self.blank).automatic_template)
-
+    def test_selected_role_survives_replacement_and_other_wearers_until_backpack(self):
+        self.header = {"属性"}
+        for _ in range(2):
+            self.assertIsNone(self.reader.read(overview("1308")))
         self.header = {"替换声骸"}
-        self.badge = labels("卸下")
+        self.badge = labels("露西装配中")
+        echo = self.reader.read(self.blank)
+        self.assertEqual("露西", echo.equipped_template)
+        self.assertEqual("丽贝卡", echo.automatic_template)
+        self.reader.reset_layouts()
+        self.badge = []
+        self.assertEqual("丽贝卡", self.reader.read(self.blank).automatic_template)
+
+        self.header = {"背包"}
+        for name in ("露西", "锁暝", "弗洛洛"):
+            self.badge = labels(name + "装配中")
+            self.assertEqual(name, self.reader.read(self.blank).automatic_template)
+        self.badge = []
         self.assertIsNone(self.reader.read(self.blank).automatic_template)
+
+    def test_first_wearer_fills_missed_overview_until_portrait_confirmed(self):
+        self.header = {"COST", "12/12"}
+        self.badge = []
+        self.assertIsNone(self.reader.read(self.blank).automatic_template)
+        self.badge = labels("锁暝装配中")
+        self.assertEqual("锁暝", self.reader.read(self.blank).automatic_template)
+        self.header = {"COST", "13/12"}
+        for badge in ([], labels("弗洛洛装配中")):
+            self.badge = badge
+            self.assertEqual("锁暝", self.reader.read(self.blank).automatic_template)
+        self.select("1511")
+        self.select("1511")
+        self.assertEqual("露西", self.reader.read(self.blank).automatic_template)
 
     def test_slot_context_survives_a_short_transition_into_tuning(self):
         self.select("1308")
@@ -75,7 +99,8 @@ class TestResonator(unittest.TestCase):
         self.reader.read(self.blank)
         self.reader._read_panel.side_effect = None
         self.reader._read_panel.return_value = None
-        self.assertIsNone(self.reader.read(self.blank))
+        for _ in range(5):
+            self.assertIsNone(self.reader.read(self.blank))
         self.reader._read_panel.return_value = Echo(3, (), ())
         self.assertEqual("丽贝卡", self.reader.read(self.blank).automatic_template)
 

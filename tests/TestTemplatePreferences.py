@@ -579,7 +579,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertEqual(window.selector.get(), "守岸人")
             window.selector._cancel(None)
-            self.assertEqual(window.selector.get(), "自动匹配 · 露西")
+            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡")
             self.assertFalse(self.path.exists())
 
     def test_optional_sonata_match_is_temporary_and_yields_to_role_context(self):
@@ -610,7 +610,7 @@ class TestTemplatePreferences(unittest.TestCase):
             self.assertEqual(window.selector.get(), "自动匹配 · 锁暝")
             window.echo = replace(enriched, context_role_id="1312", equipped_names=("丽贝卡",))
             window.render()
-            self.assertEqual(window.selector.get(), "自动匹配 · 丽贝卡")
+            self.assertEqual(window.selector.get(), "自动匹配 · 锁暝")
             window.echo = enriched
             window.selector.choose("安娜")
             self.assertEqual(window.active_template, "安娜")

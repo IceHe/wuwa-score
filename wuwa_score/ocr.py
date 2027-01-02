@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 import logging
 import os
+import re
 
 import cv2
 import numpy as np
@@ -325,10 +326,14 @@ class EchoReader:
         self.resonator = ResonatorTracker()
 
     def reset_resonator(self):
+        self.resonator.reset()
+        self.equipped_names = ()
+        self.reset_layouts()
+
+    def reset_layouts(self):
         self._left_cache = None
         if self.fast_enabled:
             self.layouts.clear()
-        self.resonator.reset()
 
     def use_model(self, model):
         self.model = model
@@ -350,20 +355,28 @@ class EchoReader:
         layout_width = min(width, height * 16 / 9)
         right_edge = width - round(layout_width * 0.35)
         portrait = selected_portrait(image)
-        if portrait is not None or self.resonator.role is not None:
-            header = self._left_header(image, layout_width)
-            if header.intersection({"背包", "声骸背包", "替换声骸", "声骸替换", "选择声骸"}):
+        header = self._left_header(image, layout_width)
+        if header.intersection({"背包", "声骸背包"}):
+            if self.resonator.active:
                 self.reset_resonator()
-            if "声骸" in header:
+        elif (header.intersection({"替换声骸", "声骸替换", "选择声骸"})
+              or ("COST" in header and any(re.fullmatch(r"\d+/12", text) for text in header))):
+            # The replacement list shows the total alongside the five slots.
+            self.resonator.active = True
+        else:
+            roster = portrait is not None and bool(header.intersection(
+                {"共鸣者", "属性", "武器", "声骸", "技能", "共鸣链", "档案"}))
+            if not roster and "声骸" in header:
                 top = round(height * 0.84)
                 actions = image.crop((0, top, round(layout_width * 0.35), round(height * 0.97)))
                 labels = {box.text for box in self._read_boxes("resonator-actions", actions, height,
                                                               top=top, scale=max(1, 720 / height))}
-                if {"替换", "声骸推荐"} <= labels:
-                    self.resonator.observe(image, portrait)
-                    self.roster_seen = True
-                    self.equipped_names = ()
-                    return None
+                roster = {"替换", "声骸推荐"} <= labels
+            if roster:
+                self.resonator.observe(image, portrait)
+                self.roster_seen = True
+                self.equipped_names = ()
+                return None
 
         for tuning in (prefer_tuning, not prefer_tuning):
             if tuning:
@@ -437,15 +450,10 @@ class EchoReader:
                     badge = image.crop((right_edge, badge_top, width, round(height * 0.96)))
                     boxes = self._read_boxes("equipped", badge, height, top=badge_top, scale=1.5)
                 self.equipped_names = find_equipped_names(boxes)
-                equipped = any(box.text in {"卸下", "卸下声骸"} for box in boxes)
-                context_role = self.resonator.open_slot(equipped)
-            else:
-                context_role = self.resonator.slot_role
-                self.resonator.missed = 0
+                self.resonator.open_slot(self.equipped_names)
             return replace(echo, comparison_left=left, comparison_pending=side == "right" and left is None,
-                           equipped_names=self.equipped_names, context_role_id=context_role)
+                           equipped_names=self.equipped_names, context_role_id=self.resonator.slot_role)
         self.equipped_names = ()
-        self.resonator.missing()
         return None
 
     def _left_header(self, image, layout_width):

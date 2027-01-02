@@ -237,6 +237,11 @@ def template_for_equipped_names(names):
     return next((equipped[name] for name in names if name in equipped), None)
 
 
+def role_for_equipped_names(names):
+    template = template_for_equipped_names(names)
+    return _catalog.options[template][0] if template else None
+
+
 def template_for_role_id(role_id, *, variant=None):
     return next((name for name, (role, mode, _) in reversed(_catalog.options.items())
                  if role == role_id and (variant is None or mode == variant)), None)

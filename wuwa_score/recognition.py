@@ -89,7 +89,7 @@ class Echo:
 
     @property
     def automatic_template(self):
-        return self.equipped_template or template_for_role_id(self.context_role_id)
+        return template_for_role_id(self.context_role_id) or self.equipped_template
 
 
 def clean(text):
