@@ -172,6 +172,8 @@ class AnalysisWindow:
         self.pin.pack(side="right")
         app = self.owner
         self.table.delete(*self.table.get_children())
+        help_text = ("按各角色模板给同一件声骸打分，分数越高越靠前。双击角色可固定评分模板。"
+                     if self.index == 0 else "点击「固定当前」保存基准，再选另一件声骸，用同一模板比较两件的分数和词条。")
         self.pin.configure(text="取消固定" if app.pinned else "固定当前",
                            state="normal" if app.pinned or (app.score and not app.echo.review) else "disabled")
         if self.index == 2:
@@ -208,8 +210,6 @@ class AnalysisWindow:
 
     def clear_history(self):
         self.owner.history.clear()
-        help_text = ("按各角色模板给同一件声骸打分，分数越高越靠前。双击角色可固定评分模板。"
-                     if self.index == 0 else "点击「固定当前」保存基准，再选另一件声骸，用同一模板比较两件的分数和词条。")
         self.refresh()
 
     def history(self):
