@@ -9,9 +9,8 @@ import tkinter as tk
 from tempfile import TemporaryDirectory
 from tkinter import ttk
 
-from .damage import Settings, same_stats, restore_details
+from .damage import Settings, resolve_echo_name, same_stats, restore_details
 from .damage_panel import DamagePanel
-from .recognition import normalize_echo_name
 from .convene import _player_id
 from .overlay import loadout_grade, score_grade
 from .scoring import current_points, role_for_equipped_names, template_for_role_id
@@ -66,7 +65,10 @@ class Loadout:
                     points=points, stats=[f"{r.stat_name} {r.value_text}" for r in echo.sub_rows])
         previous = self.slots.get(slot, {})
         same = same_stats(previous, item)
-        item["name"] = normalize_echo_name(echo.echo_name) or (previous.get("name", "") if same else "")
+        item["name"] = resolve_echo_name(echo.echo_name, echo.cost, echo.set_name or
+                                         (previous.get("set") if same else None))
+        if not item["name"] and same:
+            item["name"] = previous["name"]
         same = same and previous["name"].replace("·", "") == item["name"].replace("·", "")
         item["set"] = echo.set_name or (previous.get("set", "") if same else "")
         item["secondary"] = previous.get("secondary", "") if same else ""
@@ -248,7 +250,7 @@ class LoadoutWindow:
         if not self.live or self.sources.get(source.equipped_slot) is not source:
             return
         item = self.data.slots[source.equipped_slot]
-        name = normalize_echo_name(name) or item["name"]
+        name = resolve_echo_name(name, item["cost"], group or item.get("set")) or item["name"]
         group = group or (item.get("set", "") if name.replace("·", "") == item["name"].replace("·", "") else "")
         if (item["name"], item.get("set")) == (name, group):
             return
@@ -283,7 +285,7 @@ class LoadoutWindow:
         self.sources[slot] = echo
         self.selected = slot
         if previous == self.data.slots[slot] and self.data.saved and not self.dirty:
-            self.hint = f"槽位{slot+1} 已核对"
+            self.hint = f"槽位{slot+1} 词条已核对"
             self.refresh()
             return
         self.save_slot(slot)

@@ -74,6 +74,34 @@ def _echo_index():
             for key, (label, cost, sets) in catalog()["echoes"].items() for group in sets}
 
 
+@lru_cache(maxsize=512)
+def resolve_echo_name(name, cost, group):
+    """Correct a single OCR substitution only with independent set and COST evidence."""
+    name = normalize_echo_name(name)
+    text = name.replace("·", "")
+    if not group or len(text) < 4:
+        return name
+    try:
+        group_id = catalog()["sets"].get(group)
+        index = _echo_index()
+    except (OSError, ValueError):
+        return name
+    if not group_id or (text, cost, group_id) in index:
+        return name
+    candidates = set()
+    for (label, _, _), (_, canonical) in index.items():
+        # Never reinterpret a real Echo to compensate for an incompatible set.
+        if label == text:
+            return name
+        if len(label) == len(text) and sum(a != b for a, b in zip(label, text)) == 1:
+            candidates.add(canonical)
+    if len(candidates) == 1:
+        candidate = candidates.pop()
+        if (candidate.replace("·", ""), cost, group_id) in index:
+            return candidate
+    return name
+
+
 def same_stats(previous, item):
     """Scoring adjustments and OCR number formatting do not change an Echo."""
     if previous.get("cost") != item["cost"]:
@@ -92,7 +120,7 @@ def same_stats(previous, item):
 
 def restore_details(item):
     """Recover only unambiguous information from pre-damage archives."""
-    item["name"] = normalize_echo_name(item["name"])
+    item["name"] = resolve_echo_name(item["name"], item["cost"], item.get("set"))
     if not item.get("secondary") and len(item["stats"]) == 5:
         # Five unlocked substats guarantee level 25.
         from .scoring import MAX_MAINSTAT_VALUES
@@ -111,8 +139,8 @@ def restore_details(item):
 
 def _piece(item, primary):
     db = catalog()
-    name = normalize_echo_name(item["name"]).replace("·", "")
     group = item["set"]
+    name = resolve_echo_name(item["name"], item["cost"], group).replace("·", "")
     group_id = db["sets"][group]
     cost = item["cost"]
     index = _echo_index()
@@ -130,18 +158,25 @@ def prepare(data):
     if not options:
         return None, "当前角色暂无伤害数据" if data.role else "等待识别角色"
     pieces, pending, missing = [], [], set()
+    mismatch = ""
     for i in range(5):
         try:
             pieces.append(_piece(data.slots[i], primary=i == 0))
-        except (KeyError, TypeError, AttributeError, ValueError):
+        except (KeyError, TypeError, AttributeError, ValueError) as exc:
             pending.append(str(i + 1))
             item = data.slots.get(i, {})
+            if isinstance(exc, KeyError) and isinstance(exc.args[0], tuple):
+                mismatch = "首位声骸名称与套装或 COST 不匹配"
+            elif isinstance(item.get("set"), str) and item["set"] and item["set"] not in catalog()["sets"]:
+                mismatch = "套装名称未匹配"
+            elif isinstance(exc, ValueError):
+                mismatch = "词条数值无法解析"
             if item:
                 for key, label in (("name", "名称"), ("set", "套装"), ("secondary", "第二主词条")):
                     if not item.get(key) and (key != "name" or i == 0):
                         missing.add(label)
     if pending:
-        reason = "缺少" + "、".join(sorted(missing)) if missing else "请点开声骸详情"
+        reason = "缺少" + "、".join(sorted(missing)) if missing else mismatch or "请点开声骸详情"
         return None, "待补录槽位 " + "、".join(pending) + "  ·  " + reason
     if sum(p[2] for p in pieces) > 12:
         return None, "COST 超限，请核对槽位"

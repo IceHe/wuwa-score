@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from wuwa_score.damage import Settings, calculate, catalog, prepare, weapon_options
+from wuwa_score.damage import Settings, calculate, catalog, prepare, resolve_echo_name, weapon_options
 from wuwa_score.loadout import Loadout, LoadoutWindow, read_records
 from wuwa_score.overlay import ScoreOverlay
 from wuwa_score.preferences import DEFAULT_LIMITS
@@ -104,6 +104,22 @@ class TestDamage(unittest.TestCase):
         self.assertEqual(calculate(prepare(restored)[0]), calculate(request))
         restored.slots[0]["name"] = "误识别"
         self.assertIn("待补录槽位 1", prepare(restored)[1])
+
+    def test_primary_ocr_requires_unique_match_with_set_and_cost(self):
+        data = sample("1212")
+        group = "冥途夜行之灯"
+        data.slots[1].update(name="万囤牢·朽躯", set=group)
+        data.slots[0], data.slots[1] = data.slots[1], data.slots[0]
+        record = dict(slots=list(data.slots.values()), template=data.template, saved="today")
+        restored = Loadout.restore(data.role, record)
+        self.assertEqual(restored.slots[0]["name"], "万囮牢·朽躯")
+        self.assertEqual(prepare(restored)[0].pieces[0][:2], (6000217, "万囮牢·朽躯"))
+        self.assertEqual(prepare(data), prepare(restored))
+        for cost, label in [(3, group), (4, ""), (4, "凝夜白霜")]:
+            self.assertEqual(resolve_echo_name("万囤牢·朽躯", cost, label), "万囤牢·朽躯")
+        self.assertEqual(resolve_echo_name("误变幼岩", 1, "彻空冥雷"), "误变幼岩")
+        data.slots[0]["name"] = "万囤牢·朽驱"
+        self.assertIn("不匹配", prepare(data)[1])
 
     def test_rescore_preserves_details(self):
         data = sample()
