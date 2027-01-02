@@ -48,6 +48,23 @@ class TestLiveEcho(unittest.TestCase):
             self.assertTrue(echo_identity_changed(before, after))
             self.assertFalse(echo_identity_changed(before, replace(before, slot=None)))
 
+    def test_rereads_when_equipped_ring_appears_after_stats(self):
+        first, echo = sample(10)
+        selected = first.copy()
+        ImageDraw.Draw(selected).ellipse((46, 160, 138, 252), outline="#f5ea9c", width=3)
+        frames = [first, first, first, selected, selected, selected]
+        updates = queue.SimpleQueue()
+        reader = Mock(equipped_names=(), roster_seen=False)
+        reader.read.side_effect = lambda image, **kw: echo if image is first else replace(echo, equipped_slot=0)
+        with patch("wuwa_score.ocr.EchoReader", return_value=reader):
+            scan_live(updates, Mock(is_set=lambda: not frames), capture=lambda: (frames.pop(0), GAME))
+        slots = []
+        while not updates.empty():
+            event = updates.get_nowait()
+            if event.echo:
+                slots.append(event.echo.equipped_slot)
+        self.assertEqual(slots, [None, 0])
+
     def test_slot_watch_ignores_stale_capture_and_invalidates_once(self):
         from itertools import count
         from wuwa_score.scanner import SlotWatch

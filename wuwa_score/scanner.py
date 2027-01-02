@@ -375,7 +375,10 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
                         # Finish the bounded review against the original cells.
                         # Never let preview digits replace the clean reference.
                         observed = scored_signature
-                    if echo_identity_changed(scored_signature, observed):
+                    # The worn ring can arrive after the stats. A cached read
+                    # without a ring cannot identify a loadout slot.
+                    slot_appeared = scored_signature.slot is None and observed.slot is not None
+                    if slot_appeared or echo_identity_changed(scored_signature, observed):
                         count = observed.left_count
                         keep_left = False
                         if count and count == scored_signature.left_count:
