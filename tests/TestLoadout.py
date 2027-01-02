@@ -105,7 +105,7 @@ class TestLoadout(unittest.TestCase):
         self.addCleanup(root.destroy)
         owner = SimpleNamespace(root=root, limits=DEFAULT_LIMITS, auto_match=True, topmost=tk.BooleanVar(value=False),
                                 rescan=Mock(), close_loadout=Mock())
-        path = Path(self.enterContext(TemporaryDirectory())) / "loadouts.json"
+        path = Path(self.enterContext(TemporaryDirectory())) / "loadouts"
         window = LoadoutWindow(owner, path)
         window.set_account("123456789")
         return window
@@ -140,7 +140,7 @@ class TestLoadout(unittest.TestCase):
             window.observe(sample(i))
         original = read_records(window.path)["1312"]["slots"]
         window.close()
-        window = LoadoutWindow(window.owner, window.legacy_path)
+        window = LoadoutWindow(window.owner, window.archive_dir)
         window.set_account("123456789")
         window.select_role("1312")
         self.assertEqual(len(window.data.slots), 5)
@@ -164,21 +164,6 @@ class TestLoadout(unittest.TestCase):
         window.set_account("123456789")
         window.select_role("1312")
         self.assertEqual(list(window.data.slots.values()), updated)
-
-    def test_legacy_import_keeps_current_slots(self):
-        window = self.make_window()
-        legacy = Loadout()
-        for i in range(5):
-            legacy.collect(sample(i))
-        legacy.save(window.legacy_path)
-        window.observe(replace(sample(2), echo_name="当前声骸"))
-        window.list_saved()
-        window.history.current(1)
-        with patch("wuwa_score.loadout.messagebox.askyesno", return_value=True):
-            window.show_saved(None)
-        self.assertEqual(window.data.slots[2]["name"], "当前声骸")
-        self.assertEqual(len(window.data.slots), 5)
-        self.assertTrue(window.live)
 
     def test_history_returns_to_live_on_new_role(self):
         window = self.make_window()

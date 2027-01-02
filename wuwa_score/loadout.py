@@ -6,7 +6,7 @@ import json
 import logging
 import tkinter as tk
 from tempfile import TemporaryDirectory
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from .convene import _player_id
 from .overlay import loadout_grade, score_grade
@@ -99,8 +99,8 @@ def read_records(path):
 
 
 class LoadoutWindow:
-    def __init__(self, owner, path):
-        self.owner, self.legacy_path = owner, path
+    def __init__(self, owner, archive_dir):
+        self.owner, self.archive_dir = owner, archive_dir
         self.account = self.path = None
         self.window = win = tk.Toplevel(owner.root, bg=BG)
         win.title("角色声骸总分 · wuwa-score")
@@ -152,10 +152,9 @@ class LoadoutWindow:
         if account == self.account:
             return
         self.account = account
-        self.path = self.legacy_path.parent / "loadouts" / f"{account}.json" if account else None
+        self.path = self.archive_dir / f"{account}.json" if account else None
         self.history["values"] = ()
         self.keys = []
-        self.records = {}
         self.start()
 
     def start(self, role=""):
@@ -234,20 +233,13 @@ class LoadoutWindow:
         if not self.account:
             return
         try:
-            self.records = read_records(self.path)
-            self.keys = list(self.records)
-            self.saved_count = len(self.keys)
+            self.keys = list(read_records(self.path))
             labels = [template_for_role_id(role) or role for role in self.keys]
-            legacy = read_records(self.legacy_path)
-            for role in legacy:
-                saved = self.records.get(role)
-                if (not saved or None in saved["slots"]) and template_for_role_id(role):
-                    self.keys.append(role)
-                    labels.append("导入旧档 · " + template_for_role_id(role))
             self.history["values"] = labels
             if not labels:
                 self.history.set("暂无已保存角色")
-        except (ValueError, OSError, KeyError, TypeError):
+        except (ValueError, OSError):
+            self.keys = []
             self.history["values"] = ()
             self.history.set("读取记录失败")
 
@@ -256,29 +248,6 @@ class LoadoutWindow:
         if not self.account or not 0 <= index < len(self.keys):
             return
         role = self.keys[index]
-        if index >= self.saved_count:
-            account = self.account
-            if not messagebox.askyesno("导入旧档", f"旧档没有 UID。确认将{template_for_role_id(role)}的记录导入 UID {account}？",
-                                       parent=self.window) or self.account != account:
-                self.history.set("查看已保存角色")
-                return
-            try:
-                imported = Loadout.restore(role, read_records(self.legacy_path)[role])
-                current = read_records(self.path).get(role)
-                if current:
-                    if current["template"] != imported.template:
-                        self.history.set("评分模板不同，无法合并")
-                        return
-                    imported.slots.update(Loadout.restore(role, current).slots)
-                if sum(item["cost"] for item in imported.slots.values()) > 12:
-                    self.history.set("合并后 COST 超限")
-                    return
-                imported.save(self.path)
-            except (ValueError, OSError, KeyError, TypeError):
-                self.history.set("导入失败")
-                return
-            self.start(role)
-            return
         self.start(role)
         if not self.data.saved:
             return

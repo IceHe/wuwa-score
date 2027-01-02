@@ -1377,7 +1377,7 @@ class ScoreWindow:
 
     def open_loadout(self):
         if self.loadout is None:
-            self.loadout = LoadoutWindow(self, TEMPLATE_PREFERENCES.with_name("loadouts.json"))
+            self.loadout = LoadoutWindow(self, TEMPLATE_PREFERENCES.parent / "loadouts")
             self.loadout_active.set()
             self.rescan.set()
             self.selector.state(["disabled"])
