@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import ctypes
 from time import monotonic
 import tkinter as tk
 from tkinter import font as tkfont
@@ -123,6 +124,15 @@ class ScoreWindow:
         switches = dict(topmost=True, overlay_enabled=True, prefer_gpu=True)
         (self.saved_template, self.saved_auto_match, self.target,
          self.limits) = load_template_preferences(TEMPLATE_PREFERENCES, switches)
+        self.shortcuts = {"未绑定": ()}
+        for prefix, modifiers in (("Ctrl + Alt", (17, 18)), ("Ctrl + Shift", (17, 16)), ("Alt + Shift", (18, 16))):
+            for number in range(1, 12):
+                if prefix == "Ctrl + Alt" and number in (7, 8, 9, 10, 11):
+                    continue
+                self.shortcuts[f"{prefix} + F{number}"] = (*modifiers, 111 + number)
+        self.rescan_key = switches.get("rescan_key") or "未绑定"
+        if self.rescan_key not in self.shortcuts:
+            self.rescan_key = "未绑定"
         self.depth = switches.get("depth", tuning.DEFAULT_DEPTH)
         self.strategy = switches.get("strategy", tuning.DEFAULT_STRATEGY)
         self.custom_weights = switches.get("custom_weights", tuning.DEFAULT_WEIGHTS)
@@ -355,13 +365,11 @@ class ScoreWindow:
         tk.Label(self.pull_tab, text="月相和星声合计每 160 点折算 1 抽。\n限定角色券和武器券分别使用，常驻池共用常驻券。",
                  bg=PANEL, fg=MUTED, justify="left", font=(FONT, 9), pady=10).pack(fill="x")
         self.rescan = threading.Event()
-        actions = tk.Frame(content, bg=BG)
-        actions.grid(row=5, column=0, sticky="ew", pady=(8, 0))
-        actions.columnconfigure((0, 1), weight=1, uniform="actions")
-        ttk.Button(actions, text="重新识别", style="Score.TButton", command=self.rescan.set).grid(
-            row=0, column=0, sticky="ew", padx=(0, 4))
-        ttk.Button(actions, text="声骸分析", style="Score.TButton", command=self.open_analysis).grid(
-            row=0, column=1, sticky="ew", padx=(4, 0))
+        self.scan_wait = None
+        self.key_down = False
+        self.retry_until = 0
+        ttk.Button(content, text="声骸分析", style="Score.TButton", command=self.open_analysis).grid(
+            row=5, column=0, sticky="ew", pady=(8, 0))
 
         footer = tk.Frame(root, bg=PANEL, padx=8, pady=3)
         footer.grid(row=1, column=0, sticky="ew", padx=14, pady=(0, 10))
@@ -609,6 +617,40 @@ class ScoreWindow:
         )
         self.gpu_button.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
+        self.shortcut_box = ttk.Combobox(recognition, style="Score.TCombobox", state="readonly",
+                                         width=19, values=list(self.shortcuts))
+        self.shortcut_box.set(self.rescan_key)
+        pair(tk.Label(recognition, text="重新识别快捷键", bg=PANEL, fg=TEXT, font=(FONT, 9)),
+             self.shortcut_box, 2)
+        self.shortcut_box.bind("<<ComboboxSelected>>", self.change_shortcut)
+
+    def change_shortcut(self, event):
+        choice = self.shortcut_box.get()
+        keys = self.shortcuts[choice]
+        if keys:
+            user = ctypes.windll.user32
+            modifiers = sum({16: 4, 17: 2, 18: 1}[key] for key in keys[:-1])
+            if not user.RegisterHotKey(None, 0x5753, modifiers, keys[-1]):
+                self.shortcut_box.set(self.rescan_key)
+                messagebox.showwarning("重新识别", "系统无法注册该快捷键，请换一个组合。", parent=self.root)
+                return
+            user.UnregisterHotKey(None, 0x5753)
+        self.rescan_key = choice
+        self.save_preferences()
+
+    def check_rescan(self):
+        keys = self.shortcuts[self.rescan_key]
+        if not keys:
+            return
+        pressed = ctypes.windll.user32.GetAsyncKeyState
+        down = bool(pressed(keys[-1]) & 0x8000)
+        if down and not self.key_down and self.pulls is None and foreground_game():
+            if all(bool(pressed(key) & 0x8000) == (key in keys) for key in (16, 17, 18, 91, 92)):
+                self.rescan.set()
+                self.scan_wait = monotonic()
+                self.retry_until = self.scan_wait + .6
+        self.key_down = down
+
     def create_about(self):
         from PIL import Image, ImageTk
 
@@ -813,7 +855,8 @@ class ScoreWindow:
                                       self.target, self.limits,
                                       topmost=self.topmost.get(), overlay_enabled=self.overlay_enabled.get(),
                                       strategy=self.strategy, custom_weights=self.custom_weights, depth=self.depth,
-                                      prefer_gpu=self.gpu_preference, window_position=self.window_position)
+                                      prefer_gpu=self.gpu_preference, rescan_key=self.rescan_key,
+                                      window_position=self.window_position)
         except OSError:
             logging.exception("Could not save scoring template preferences")
 
@@ -998,6 +1041,7 @@ class ScoreWindow:
         messagebox.showerror(title, details, parent=self.dialog_parent())
 
     def poll(self):
+        self.check_rescan()
         while not self.update_checks.empty():
             target, available = self.update_checks.get_nowait()
             if target in self.checking:
@@ -1093,10 +1137,21 @@ class ScoreWindow:
         return self.active_template + " (指定)"
 
     def refresh_overlay(self):
-        if not self.overlay_enabled.get() or self.game is None or foreground_game() != self.game:
+        visible = self.overlay_enabled.get() and self.game is not None and foreground_game() == self.game
+        if not visible or not self.analyzing:
+            self.scan_wait = None
+        elif self.scan_wait is None:
+            self.scan_wait = monotonic()
+        if not visible:
             self.overlay.hide()
         elif self.pulls is not None:
             self.overlay.show(self.game, pulls=self.pulls)
+        elif self.analyzing and monotonic() < self.retry_until:
+            self.overlay.show(self.game, status="正在重新识别…")
+        elif self.analyzing and monotonic() - self.scan_wait >= 3:
+            hint = (f"按 {self.rescan_key} 重新识别" if self.shortcuts[self.rescan_key]
+                    else "可在设置中绑定重新识别快捷键")
+            self.overlay.show(self.game, status=hint)
         elif self.analyzing and self.pending_left:
             left = self.pending_left
             # A missing candidate has no right-side geometry. Only the left badge is painted.

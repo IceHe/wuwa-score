@@ -43,6 +43,9 @@ def load_template_preferences(path, switches=None):
         for key in switches:
             if isinstance(preferences.get(key), bool):
                 switches[key] = preferences[key]
+        shortcut = preferences.get("rescan_key")
+        if isinstance(shortcut, str):
+            switches["rescan_key"] = shortcut
         depth = preferences.get("depth")
         switches["depth"] = depth if isinstance(depth, str) and depth in DEPTHS else DEFAULT_DEPTH
         strategy = preferences.get("strategy")
@@ -70,12 +73,12 @@ def load_template_preferences(path, switches=None):
 
 def save_template_preferences(path, template, auto_match, target, limits, *,
                               topmost=True, overlay_enabled=True,
-                              prefer_gpu=True, window_position=None,
+                              prefer_gpu=True, window_position=None, rescan_key="",
                               strategy=DEFAULT_STRATEGY, custom_weights=DEFAULT_WEIGHTS, depth=DEFAULT_DEPTH):
     path.parent.mkdir(parents=True, exist_ok=True)
     content = json.dumps(dict(template=template, auto_match=auto_match, target=target,
                               grade_limits=limits, topmost=topmost, window_position=window_position,
-                              overlay_enabled=overlay_enabled,
+                              overlay_enabled=overlay_enabled, rescan_key=rescan_key,
                               prefer_gpu=prefer_gpu, strategy=strategy, depth=depth, custom_weights=custom_weights), ensure_ascii=False)
     with TemporaryDirectory(dir=path.parent) as directory:
         temporary = Path(directory) / path.name
