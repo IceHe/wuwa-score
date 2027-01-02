@@ -381,6 +381,7 @@ class ScoreWindow:
         tk.Label(self.pull_tab, text="月相和星声合计每 160 点折算 1 抽。\n限定角色券和武器券分别使用，常驻池共用常驻券。",
                  bg=PANEL, fg=MUTED, justify="left", font=(FONT, 9), pady=10).pack(fill="x")
         self.rescan = threading.Event()
+        self.loadout_active = threading.Event()
         self.scan_wait = None
         self.key_down = False
         self.retry_until = 0
@@ -1154,8 +1155,10 @@ class ScoreWindow:
                 continue
             timings.end("ui_queue", update.queued)
             painted = update
-            if self.loadout and update.selected_role:
-                self.loadout.select_role(update.selected_role)
+            if self.loadout and (update.selected_role or update.echo):
+                self.loadout.set_account(update.account)
+                if update.selected_role:
+                    self.loadout.select_role(update.selected_role)
             self.status.set(update.status)
             if update.left_only:
                 self.pending_left = update.left_only
@@ -1240,7 +1243,7 @@ class ScoreWindow:
             self.overlay.hide()
         elif self.pulls is not None:
             self.overlay.show(self.game, pulls=self.pulls)
-        elif self.loadout and self.loadout.live:
+        elif self.loadout:
             self.overlay.show(self.game, loadout=self.loadout.overlay_state(self.analyzing))
         elif self.analyzing and monotonic() < self.retry_until:
             self.overlay.show(self.game, status="正在重新识别…")
@@ -1375,6 +1378,8 @@ class ScoreWindow:
     def open_loadout(self):
         if self.loadout is None:
             self.loadout = LoadoutWindow(self, TEMPLATE_PREFERENCES.with_name("loadouts.json"))
+            self.loadout_active.set()
+            self.rescan.set()
             self.selector.state(["disabled"])
             self.render()
             self.refresh_overlay()
@@ -1383,6 +1388,7 @@ class ScoreWindow:
             self.loadout.window.lift()
 
     def close_loadout(self):
+        self.loadout_active.clear()
         self.loadout = None
         self.selector.state(["!disabled"])
         self.render()
@@ -1608,7 +1614,8 @@ def run(template):
     logging.getLogger(__name__).info("重新识别快捷键为 %s，仅鸣潮前台生效", window.rescan_key)
     window.watch_shortcut()
     worker = threading.Thread(target=scan_live, args=(updates, stop),
-                              kwargs={"prefer_gpu": window.prefer_gpu, "rescan": window.rescan}, name="Echo OCR")
+                              kwargs={"prefer_gpu": window.prefer_gpu, "rescan": window.rescan,
+                                      "loadout_active": window.loadout_active}, name="Echo OCR")
     worker.start()
     window.startup_check = root.after(1500, window.start_checks)
     try:

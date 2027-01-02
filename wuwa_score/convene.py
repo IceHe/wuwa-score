@@ -60,6 +60,35 @@ def _player_id(value):
     return value.isascii() and value.isdecimal() and len(value) == 9
 
 
+class PlayerIdReader:
+    """Read the bottom-right UID independently of the selected Echo."""
+    def __init__(self):
+        self.signature = None
+        self.account = None
+
+    def read(self, image, model):
+        width, height = image.size
+        scale = min(width / 1600, height / 900)
+        cell = image.crop((width-round(137*scale), height-round(20*scale),
+                           width-round(42*scale), height)).resize((95, 20))
+        rgb = np.asarray(cell)[:, :, :3]
+        signature = rgb.tobytes()
+        if self.signature == signature:
+            return self.account
+        self.signature = None
+        self.account = None
+        if rgb.min(axis=2).max() < 150:
+            return None
+        # Require agreement at two scales before opening a player's archive.
+        results = model.text_recognizer([rgb, cv2.resize(rgb, (190, 40))])
+        if len(results) == 2:
+            (first, a), (second, b) = results
+            if first == second and _player_id(first) and min(a, b) >= .95:
+                self.signature = signature
+                self.account = first
+        return self.account
+
+
 def _load_balances(path):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))

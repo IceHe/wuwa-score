@@ -8,7 +8,7 @@ import time
 import threading
 
 from .capture import ClientCapture, GameWindow, capture_game
-from .convene import ConveneReader, Pulls
+from .convene import ConveneReader, PlayerIdReader, Pulls
 from .paths import CACHE
 from .recognition import Echo
 from .review import CHECKING, UNCERTAIN, Review, provisional, review_status
@@ -40,6 +40,7 @@ class Update:
     queued: float | None = field(default=None, compare=False)
     detail: object = field(default=None, compare=False, repr=False)
     selected_role: str | None = None
+    account: str | None = None
 
 
 @dataclass(frozen=True)
@@ -143,7 +144,7 @@ class SlotWatch:
             logging.exception("Equipment watcher stopped, continuing with frame checks")
 
 
-def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None, rescan=None):
+def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None, rescan=None, loadout_active=None):
     # Restart with fresh models and no stale signatures after a failed scan.
     delay = 1
     sequence = count(1)
@@ -155,7 +156,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None, rescan=No
             if client is not None:
                 threading.Thread(target=watch.run, daemon=True, name="Echo slot").start()
             try:
-                _scan_session(updates, stop, client or capture, prefer_gpu, sequence, watch, rescan)
+                _scan_session(updates, stop, client or capture, prefer_gpu, sequence, watch, rescan, loadout_active)
             finally:
                 with watch.lock:
                     watch.target = None
@@ -172,7 +173,7 @@ def scan_live(updates, stop, capture=capture_game, *, prefer_gpu=None, rescan=No
             delay = min(delay * 2, 8)
 
 
-def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=None):
+def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=None, loadout_active=None):
     reader = None
     cpu_model = None
     gpu_model = None
@@ -188,6 +189,9 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
     settling = None
     last_game = None
     convene = ConveneReader(PULL_BALANCES)
+    player = PlayerIdReader()
+    account = None
+    last_account = None
 
     retry_review_at = None
     preview_rechecked = False
@@ -201,6 +205,8 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
 
     def publish(update):
         nonlocal previous, retry_pending
+        if update.echo is not None or update.selected_role:
+            update = replace(update, account=account)
         with watch.lock:
             if watch.changed.is_set() or update == previous:
                 return
@@ -332,6 +338,17 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
                     stop.wait(.016)
                     continue
                 blank_probes = 0
+            if loadout_active is not None and loadout_active.is_set():
+                current = player.read(image, reader.model)
+                if current != account:
+                    scored = pending = review = None
+                    if current and last_account and current != last_account:
+                        reader.reset_resonator()
+                    account = current
+                    if current:
+                        last_account = current
+            else:
+                account = None
             previous_bar = convene.stable
             pulls = convene.read(image, reader.model)
             if pulls is not None:
@@ -486,7 +503,8 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
             retry_transition = prefer_tuning = False
             # Only a confirmed portrait can start a new set before a slot is opened.
             role = reader.resonator.slot_role if reader.resonator.confirmed else None
-            publish(Update("请打开声骸详情、强化或唤取页面", clear=True, selected_role=role))
+            publish(Update("请打开声骸详情、强化或唤取页面", clear=True, selected_role=role,
+                           game=game if role and account else None))
             stop.wait(WATCH_INTERVAL)
             continue
         if echo is not None and isinstance(reader.resonator.pending_role, str) and echo.anchors[0].left > .5:

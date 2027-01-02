@@ -36,6 +36,7 @@ class TestTemplatePreferences(unittest.TestCase):
             window.select_template("安娜")
             before = self.path.read_bytes()
             window.open_loadout()
+            window.loadout.set_account("123456789")
             self.assertTrue(window.effective_auto_match)
             self.assertTrue(window.selector.instate(["disabled"]))
             self.assertEqual(window.selector.get(), "自动匹配 · 角色声骸总分")

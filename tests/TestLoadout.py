@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw
 
+from wuwa_score.convene import PlayerIdReader
 from wuwa_score.loadout import Loadout, LoadoutWindow, read_records
 from wuwa_score.ocr import EchoReader
 from wuwa_score.overlay import ScoreOverlay, loadout_grade, score_grade
@@ -22,6 +23,20 @@ def sample(slot):
 
 
 class TestLoadout(unittest.TestCase):
+    def test_uid_requires_consistent_digits_and_invalidates_on_change(self):
+        model = Mock()
+        reader = PlayerIdReader()
+        image = Image.new("RGB", (1600, 900), "white")
+        model.text_recognizer.return_value = [("123456789", .99), ("123456780", .99)]
+        self.assertIsNone(reader.read(image, model))
+        model.text_recognizer.return_value = [("123456789", .99)] * 2
+        self.assertEqual(reader.read(image, model), "123456789")
+        self.assertEqual(reader.read(image, model), "123456789")
+        self.assertEqual(model.text_recognizer.call_count, 2)
+        self.assertIsNone(reader.read(Image.new("RGB", image.size), model))
+        model.text_recognizer.return_value = [("987654321", .99)] * 2
+        self.assertEqual(reader.read(image, model), "987654321")
+
     def test_slot_must_be_selected_and_equipped(self):
         with patch("wuwa_score.ocr.DetailOcr"):
             reader = EchoReader()
@@ -91,7 +106,9 @@ class TestLoadout(unittest.TestCase):
         owner = SimpleNamespace(root=root, limits=DEFAULT_LIMITS, auto_match=True, topmost=tk.BooleanVar(value=False),
                                 rescan=Mock(), close_loadout=Mock())
         path = Path(self.enterContext(TemporaryDirectory())) / "loadouts.json"
-        return LoadoutWindow(owner, path)
+        window = LoadoutWindow(owner, path)
+        window.set_account("123456789")
+        return window
 
     def test_auto_switch_during_collection_and_after_save(self):
         window = self.make_window()
@@ -111,11 +128,57 @@ class TestLoadout(unittest.TestCase):
         self.assertEqual(len(window.data.slots), 5)
         window.observe(sample(3))
         self.assertEqual(window.data.role, "1312")
-        self.assertEqual(list(window.data.slots), [3])
+        self.assertEqual(list(window.data.slots), [0, 3])
         window.observe(replace(old, echo_name="过期名称"), source=old)
-        self.assertEqual(list(window.data.slots), [3])
+        self.assertEqual(window.data.slots[0]["name"], "")
         self.assertIn("1511", read_records(window.path))
-        window.owner.rescan.set.assert_called_once()
+        window.owner.rescan.set.assert_not_called()
+
+    def test_restore_and_update_only_one_slot_per_account(self):
+        window = self.make_window()
+        for i in range(5):
+            window.observe(sample(i))
+        original = read_records(window.path)["1312"]["slots"]
+        window.close()
+        window = LoadoutWindow(window.owner, window.legacy_path)
+        window.set_account("123456789")
+        window.select_role("1312")
+        self.assertEqual(len(window.data.slots), 5)
+        self.assertTrue(all(window.overlay_state(False)[1]))
+        changed = replace(sample(2), sub_rows=(StatRow("暴击", 9.3, "9.3%"),))
+        window.observe(changed)
+        updated = read_records(window.path)["1312"]["slots"]
+        self.assertEqual([i for i in range(5) if updated[i] != original[i]], [2])
+        self.assertEqual(window.data.total, round(sum(s["points"] for s in updated), 2))
+        path = window.path
+        window.set_account(None)
+        window.observe(sample(1))
+        self.assertFalse(window.data.slots)
+        window.set_account("987654321")
+        window.select_role("1312")
+        self.assertFalse(window.data.slots)
+        window.observe(sample(1))
+        window.observe(replace(changed, echo_name="过期名称"), source=changed)
+        self.assertEqual(list(window.data.slots), [1])
+        self.assertEqual(read_records(path)["1312"]["slots"], updated)
+        window.set_account("123456789")
+        window.select_role("1312")
+        self.assertEqual(list(window.data.slots.values()), updated)
+
+    def test_legacy_import_keeps_current_slots(self):
+        window = self.make_window()
+        legacy = Loadout()
+        for i in range(5):
+            legacy.collect(sample(i))
+        legacy.save(window.legacy_path)
+        window.observe(replace(sample(2), echo_name="当前声骸"))
+        window.list_saved()
+        window.history.current(1)
+        with patch("wuwa_score.loadout.messagebox.askyesno", return_value=True):
+            window.show_saved(None)
+        self.assertEqual(window.data.slots[2]["name"], "当前声骸")
+        self.assertEqual(len(window.data.slots), 5)
+        self.assertTrue(window.live)
 
     def test_history_returns_to_live_on_new_role(self):
         window = self.make_window()
