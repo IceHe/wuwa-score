@@ -87,14 +87,20 @@ def prepare(data):
     options = weapon_options(data.role)
     if not options:
         return None, "当前角色暂无伤害数据" if data.role else "等待识别角色"
-    pieces, pending = [], []
+    pieces, pending, missing = [], [], set()
     for i in range(5):
         try:
             pieces.append(_piece(data.slots[i]))
         except (KeyError, TypeError, AttributeError, ValueError):
             pending.append(str(i + 1))
+            item = data.slots.get(i, {})
+            if item:
+                for key, label in (("name", "名称"), ("set", "套装"), ("secondary", "第二主词条")):
+                    if not item.get(key):
+                        missing.add(label)
     if pending:
-        return None, "待补录槽位 " + "、".join(pending) + "  ·  请点开声骸详情"
+        reason = "缺少" + "、".join(sorted(missing)) if missing else "请点开声骸详情"
+        return None, "待补录槽位 " + "、".join(pending) + "  ·  " + reason
     if sum(p[2] for p in pieces) > 12:
         return None, "COST 超限，请核对槽位"
     settings = data.damage

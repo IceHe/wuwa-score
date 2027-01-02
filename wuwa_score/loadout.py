@@ -119,6 +119,7 @@ class LoadoutWindow:
     def __init__(self, owner, archive_dir):
         self.owner, self.archive_dir = owner, archive_dir
         self.account = self.path = None
+        self.detail_jobs = {}
         self.window = win = tk.Toplevel(owner.root, bg=BG)
         win.title("角色声骸总分 · wuwa-score")
         win.transient(owner.root)
@@ -180,7 +181,8 @@ class LoadoutWindow:
         self.history.set("查看已保存角色")
         self.history.state(["!disabled"] if self.account else ["disabled"])
         self.uid_label.config(text=f"UID {self.account}" if self.account else "等待 UID")
-        self.last_echo = None
+        self.cancel_details()
+        self.sources = {}
         self.selected = None
         self.dirty = False
         self.data = Loadout(role=role, template=(template_for_role_id(role) or "") if role else "")
@@ -202,41 +204,80 @@ class LoadoutWindow:
         if self.account and template_for_role_id(role) and (not self.live or role != self.data.role):
             self.start(role)
 
+    def cancel_details(self):
+        for job in self.detail_jobs.values():
+            job.cancel()
+        self.detail_jobs.clear()
+
+    def queue_details(self, echo, frame):
+        # Unlike single-Echo previews every equipped slot needs its own result.
+        from .details import read_details
+        slot = echo.equipped_slot
+        if self.sources.get(slot) is not echo:
+            return None
+        job = self.owner.detail_pool.submit(read_details, frame)
+        self.detail_jobs[slot] = job
+        self.damage_panel.refresh()
+        return job
+
+    def poll_details(self):
+        for slot, job in list(self.detail_jobs.items()):
+            if not job.done():
+                continue
+            del self.detail_jobs[slot]
+            if job.cancelled() or job.exception():
+                logging.warning("Cannot read details for equipped slot %s", slot + 1)
+                self.damage_panel.refresh()
+                continue
+            name, group = job.result()
+            source = self.sources[slot]
+            self.update_details(source, name, group)
+            self.damage_panel.refresh()
+
+    def update_details(self, source, name, group):
+        if not self.live or self.sources.get(source.equipped_slot) is not source:
+            return
+        item = self.data.slots[source.equipped_slot]
+        name = name or item["name"]
+        group = group or (item.get("set", "") if name == item["name"] else "")
+        if (item["name"], item.get("set")) == (name, group):
+            return
+        item.update(name=name, set=group)
+        self.save_slot(source.equipped_slot)
+
     def observe(self, echo, *, source=None):
         if not self.account:
             return
         if source is not None:
-            if not self.live or source is not self.last_echo:
+            return self.update_details(source, echo.echo_name, echo.set_name)
+        role = loadout_role(echo)
+        if not role or not template_for_role_id(role):
+            return
+        if not self.live or role != self.data.role:
+            if echo.review or echo.equipped_slot not in range(5) or not echo.main_rows:
+                if self.live and echo.context_role_id and not self.data.role:
+                    self.select_role(role)
                 return
-            item = self.data.slots[source.equipped_slot]
-            name = echo.echo_name or item["name"]
-            group = echo.set_name or (item.get("set", "") if name == item["name"] else "")
-            if (item["name"], item.get("set")) == (name, group):
-                return
-            item.update(name=name, set=group)
-        else:
-            role = loadout_role(echo)
-            if not role or not template_for_role_id(role):
-                return
-            if not self.live or role != self.data.role:
-                if echo.review or echo.equipped_slot not in range(5) or not echo.main_rows:
-                    if self.live and echo.context_role_id and not self.data.role:
-                        self.select_role(role)
-                    return
-                self.select_role(role)
-            slot = echo.equipped_slot
-            previous = self.data.slots.get(slot)
-            error = self.data.collect(echo, allow_stale=bool(self.data.saved))
-            if error:
-                self.hint = error
-                self.refresh()
-                return
-            self.last_echo = echo
-            self.selected = slot
-            if previous == self.data.slots[slot] and self.data.saved and not self.dirty:
-                self.hint = f"槽位{slot+1} 已核对"
-                self.refresh()
-                return
+            self.select_role(role)
+        slot = echo.equipped_slot
+        previous = self.data.slots.get(slot)
+        error = self.data.collect(echo, allow_stale=bool(self.data.saved))
+        if error:
+            self.hint = error
+            self.refresh()
+            return
+        previous_job = self.detail_jobs.pop(slot, None)
+        if previous_job:
+            previous_job.cancel()
+        self.sources[slot] = echo
+        self.selected = slot
+        if previous == self.data.slots[slot] and self.data.saved and not self.dirty:
+            self.hint = f"槽位{slot+1} 已核对"
+            self.refresh()
+            return
+        self.save_slot(slot)
+
+    def save_slot(self, slot):
         self.dirty = True
         if sum(item["cost"] for item in self.data.slots.values()) > 12:
             self.hint = "COST 超限，请核对其他槽位"
@@ -244,7 +285,7 @@ class LoadoutWindow:
             try:
                 self.data.save(self.path)
                 self.dirty = False
-                self.hint = f"已更新槽位{self.selected+1}" if not self.data.missing else "还缺槽位 " + self.data.missing
+                self.hint = f"已更新槽位{slot+1}" if not self.data.missing else "还缺槽位 " + self.data.missing
             except (ValueError, OSError):
                 logging.exception("Cannot save loadout")
                 self.hint = "保存失败，请检查本地缓存文件"
@@ -322,5 +363,6 @@ class LoadoutWindow:
         return name, rows, self.selected, hint, self.owner.limits, damage
 
     def close(self):
+        self.cancel_details()
         self.window.destroy()
         self.owner.close_loadout()

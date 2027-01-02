@@ -109,6 +109,9 @@ class DamagePanel:
         else:
             request = None
             message = "当前角色暂无伤害数据" if data.role else "等待识别角色"
+        if not request and self.owner.detail_jobs:
+            slots = "、".join(str(i+1) for i in sorted(self.owner.detail_jobs))
+            message = f"正在读取槽位 {slots} 的名称和套装 · 可继续切换声骸"
         if not changed and request is not None and request == self.request:
             return
         self.request = request

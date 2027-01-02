@@ -902,6 +902,44 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertEqual(window.grade.cget("text"), "")
 
+    def test_loadout_keeps_details_when_clicking_slots_before_ocr_completes(self):
+        from concurrent.futures import Future
+        from wuwa_score.loadout import read_records
+        from wuwa_score.scanner import Update
+
+        main = (StatRow("攻击%", 18, "18%"), StatRow("生命", 2280, "2280"))
+        echo = Echo(1, main, (StatRow("暴击", 7.5, "7.5%"),), anchors=(StatAnchor(.8, .23),),
+                    context_role_id="1413")
+        with score_window() as window:
+            window.open_loadout()
+            loadout = window.loadout
+            jobs = [Future() for _ in range(5)]
+            for job in jobs:
+                job.set_running_or_notify_cancel()
+            with patch.object(window.detail_pool, "submit", side_effect=jobs) as submit:
+                for slot in (1, 2, 3, 3):
+                    window.updates.put(Update("详情", echo=replace(echo, equipped_slot=slot),
+                                              account="123456789", detail=object()))
+                window.poll()
+                self.assertEqual(submit.call_count, 4)
+                self.assertIn("正在读取槽位 2、3、4", loadout.damage_panel.status.cget("text"))
+                for i in (3, 2, 0, 1):
+                    jobs[i].set_result((f"声骸{i}", "清邪荡煞之心"))
+                    window.poll_details()
+                self.assertEqual(loadout.selected, 3)
+                self.assertEqual(window.echo.echo_name, "声骸3")
+                records = read_records(loadout.path)["1413"]["slots"]
+                self.assertEqual([item["name"] for item in records[1:4]], ["声骸0", "声骸1", "声骸3"])
+                self.assertTrue(all(item["set"] == "清邪荡煞之心" for item in records[1:4]))
+                window.updates.put(Update("详情", echo=replace(echo, equipped_slot=4),
+                                          account="123456789", detail=object()))
+                window.poll()
+                loadout.set_account("987654321")
+                jobs[4].set_result(("过期", "清邪荡煞之心"))
+                window.poll_details()
+                self.assertFalse(loadout.data.slots)
+                self.assertFalse(loadout.path.exists())
+
     def test_loadout_overlay_waits_for_an_echo(self):
         from wuwa_score.capture import GameWindow
 

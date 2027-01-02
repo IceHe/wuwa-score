@@ -1189,6 +1189,13 @@ class ScoreWindow:
                 self.render()
                 if self.loadout and self.echo:
                     self.loadout.observe(self.echo)
+                    if update.detail is not None and not self.echo.review:
+                        # Start immediately. The loadout retains this job even after
+                        # a newer preview takes over the single-Echo display.
+                        job = self.loadout.queue_details(self.echo, update.detail)
+                        if job is not None:
+                            self.detail_job = (job, self.echo, self.history[0])
+                            self.detail_source = self.detail_due = None
         self.poll_policy()
         self.poll_update()
         if self.restarting:
@@ -1318,6 +1325,8 @@ class ScoreWindow:
                        set_name=echo.set_name or previous.set_name)
 
     def poll_details(self):
+        if self.loadout:
+            self.loadout.poll_details()
         if self.detail_job:
             job, source, entry = self.detail_job
             if not job.done():
@@ -1326,6 +1335,8 @@ class ScoreWindow:
             relevant = source is self.echo or source is self.detail_origin
             if source is self.detail_origin:
                 self.detail_origin = None
+            if job.cancelled():
+                return
             if job.exception():
                 logging.warning("Optional Echo details unavailable: %s", job.exception())
                 name, group = "", ""
@@ -1351,8 +1362,6 @@ class ScoreWindow:
                     self.history[0] = snapshot
                 if current is self.echo:
                     self.echo = enriched
-                    if self.loadout:
-                        self.loadout.observe(enriched, source=source)
                     self.echo_name.set(enriched.echo_name)
                     self.set_name.set(enriched.set_name)
                     if self.effective_auto_match and not enriched.automatic_template:
