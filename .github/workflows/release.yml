@@ -1,4 +1,4 @@
-name: Publish Windows ZIP
+name: Publish Windows installer and source ZIP
 
 on:
   workflow_dispatch:
@@ -11,15 +11,20 @@ concurrency:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          architecture: x64
+
       - name: Verify bundled Echo scoring templates
-        run: python3 scripts/update_xwuid_echo_templates.py --verify-current
+        run: python scripts/update_xwuid_echo_templates.py --verify-current
 
       - name: Generate the release version
         shell: bash
@@ -37,26 +42,39 @@ jobs:
           if (( next_revision > 0 )); then
             version="${version}.${next_revision}"
           fi
-          printf 'RELEASE_VERSION=%s\nPACKAGE_NAME=wuwa-score-v%s-windows-x64\n' \
-            "$version" "$version" >> "$GITHUB_ENV"
-          echo "Release version: $version"
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+          printf 'v%s\n' "$version" > .release-version
 
-      - name: Package the Windows distribution
+      - name: Package source and launch scripts
         shell: bash
         run: |
-          git archive --format=zip --prefix="${PACKAGE_NAME}/" \
-            --output="${PACKAGE_NAME}.zip" HEAD -- \
+          git archive --format=zip --prefix=wuwa-score/ --output=wuwa-score.zip HEAD -- \
             LICENSE.txt NOTICE.md README.md docs install.cmd main.py requirements.txt scripts start.cmd 启动.cmd wuwa_score
-          mkdir "${PACKAGE_NAME}"
-          printf 'v%s\n' "$RELEASE_VERSION" > "${PACKAGE_NAME}/.release-version"
-          zip -q "${PACKAGE_NAME}.zip" "${PACKAGE_NAME}/.release-version"
+          python -c "import zipfile; zipfile.ZipFile('wuwa-score.zip','a').write('.release-version','wuwa-score/.release-version')"
 
-      - name: Publish the release and attach the ZIP
+      - name: Build Windows application
+        run: |
+          python -m pip install -r requirements.txt pyinstaller==6.22.3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m PyInstaller --noconfirm scripts/windows.spec
+
+      - name: Build and verify installer
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          & $compiler "/DReleaseVersion=$env:RELEASE_VERSION" scripts/windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dest = Join-Path $env:RUNNER_TEMP '安装测试 wuwa-score'
+          $setup = Start-Process .\\wuwa-score-Setup.exe -ArgumentList "/VERYSILENT /NORESTART /DIR=`"$dest`"" -Wait -PassThru -WindowStyle Hidden
+          if ($setup.ExitCode) { throw "Setup failed: $($setup.ExitCode)" }
+          $app = Start-Process "$dest/wuwa-score.exe" -ArgumentList '--verify-install' -WorkingDirectory $env:RUNNER_TEMP -PassThru -WindowStyle Hidden
+          if (!$app.WaitForExit(180000) -or $app.ExitCode) { throw 'Installed application failed verification' }
+
+      - name: Publish both packages
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release create "v${RELEASE_VERSION}" "${PACKAGE_NAME}.zip" \
+          gh release create "v${RELEASE_VERSION}" wuwa-score.zip wuwa-score-Setup.exe \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "wuwa-score ${RELEASE_VERSION}" \
-            --latest \
-            --generate-notes --notes "下载 Assets 下的 ${PACKAGE_NAME}.zip，解压后双击 启动.cmd 或 start.cmd，首次启动自动安装依赖。"
+            --latest --generate-notes \
+            --notes "Windows 安装版下载 wuwa-score-Setup.exe。源码版下载 wuwa-score.zip，解压后双击 启动.cmd。"

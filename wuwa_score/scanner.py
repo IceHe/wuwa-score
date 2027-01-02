@@ -6,15 +6,15 @@ import logging
 import os
 import time
 import threading
-from pathlib import Path
 
 from .capture import ClientCapture, GameWindow, capture_game
 from .convene import ConveneReader, Pulls
+from .paths import CACHE
 from .recognition import Echo
 from .review import CHECKING, UNCERTAIN, Review, provisional, review_status
 from .timing import timings
 
-PULL_BALANCES = Path(__file__).resolve().parents[1] / "cache" / "convene-balances.json"
+PULL_BALANCES = CACHE / "convene-balances.json"
 ANALYZING_ECHO = "正在分析新声骸…"
 PARTIAL_ECHO = "部分词条暂未识别"
 CARD_SETTLE_INTERVAL = 0.08

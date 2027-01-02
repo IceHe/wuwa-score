@@ -6,7 +6,9 @@
 
 需要 Windows 10 或 11（Intel / AMD 64 位）。安装时需要联网，脚本会准备 Python 和所需组件。
 
-1. 在 GitHub 的 Releases 页面打开最新版本，在「Assets」下下载 `wuwa-score-v版本号-windows-x64.zip`。还没有发布版本时，可在仓库首页点击「Code」→「Download ZIP」。 [打开 Releases](https://github.com/IceHe/wuwa-score/releases)
+1. 在 [GitHub Releases](https://github.com/IceHe/wuwa-score/releases) 的 Assets 中选择一种下载方式。
+   - **安装版**。下载 `wuwa-score-Setup.exe`，安装后从开始菜单启动，已包含 Python 和 OCR 模型。新版和评分模板通过「关于」下载新安装包，退出程序后覆盖安装。用户数据保存在 `%LOCALAPPDATA%\wuwa-score\cache`，从源码版迁移时可在程序关闭后复制原 cache 目录中的 JSON 文件。安装版到此即可使用。
+   - **源码版**。下载 `wuwa-score.zip`，按下面的步骤操作。
 2. 将 ZIP 完整解压到可写目录，例如 `D:\Tools\wuwa-score`。
 3. 双击 **`启动.cmd`** 或 **`start.cmd`**。首次运行会自动准备 Python、安装依赖并打开评分窗口。以后也可使用安装目录里的 `wuwa-score.lnk`。
 

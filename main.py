@@ -4,6 +4,7 @@ import argparse
 from contextlib import redirect_stdout
 from dataclasses import asdict, replace
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -120,4 +121,28 @@ def main():
 
 
 if __name__ == "__main__":
+    from wuwa_score.paths import CACHE, FROZEN
+
+    if FROZEN:
+        # The OCR backend stores its compiled models relative to the working directory.
+        CACHE.mkdir(parents=True, exist_ok=True)
+        os.chdir(CACHE.parent)
+    if FROZEN and sys.argv[1:] == ["--verify-install"]:
+        from wuwa_score.app import ROOT, ScoreWindow
+        from wuwa_score.build_info import package_version
+        from wuwa_score.ocr import EchoReader
+        from wuwa_score.resonator import portrait_fingerprints, _icons
+        import onnxruntime
+        import tkinter as tk
+        import queue
+
+        if not package_version(ROOT)[0] or not portrait_fingerprints() or not _icons():
+            raise RuntimeError("Missing package metadata or assets")
+        root = tk.Tk()
+        root.withdraw()
+        window = ScoreWindow(root, None, queue.SimpleQueue())
+        reader = EchoReader()
+        reader.model.text_detector
+        window.close()
+        sys.exit(0)
     sys.exit(main())

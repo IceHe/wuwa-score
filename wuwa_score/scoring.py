@@ -16,12 +16,13 @@ import math
 from pathlib import Path
 
 from . import tuning
+from .paths import CACHE
 from .role_release import ROLE_RELEASE_ORDER
 from .sonata import SONATA_TEMPLATES
 from .template_aliases import ROLE_NOTES
 
 TEMPLATE_FILE = Path(__file__).with_name("templates.json")
-LOCAL_TEMPLATE_FILE = TEMPLATE_FILE.parents[1] / "cache" / "live-templates.json"
+LOCAL_TEMPLATE_FILE = CACHE / "live-templates.json"
 SCORE_PER_ECHO = 50.0
 ELEMENT_NAMES = {"冷凝", "热熔", "导电", "气动", "衍射", "湮灭"}
 SKILL_WEIGHT_INDEX = {

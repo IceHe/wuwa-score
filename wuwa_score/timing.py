@@ -4,9 +4,10 @@ import json
 import logging
 from math import ceil
 import os
-from pathlib import Path
 from threading import Lock
 from time import perf_counter
+
+from .paths import CACHE
 
 
 class Timings:
@@ -36,7 +37,7 @@ class Timings:
     def save(self):
         if not self.enabled:
             return
-        path = Path(__file__).resolve().parents[1] / "cache" / "ocr-timings.json"
+        path = CACHE / "ocr-timings.json"
         try:
             path.parent.mkdir(exist_ok=True)
             path.write_text(json.dumps(self.summary(), indent=2), encoding="utf8")

@@ -26,6 +26,7 @@ from .build_info import build_label
 from .capture import enable_dpi_awareness, foreground_game
 from .git_support import find_git
 from .overlay import TIER_COLORS, STAT_COLORS, score_ink, CAUTION_COLOR, GRADES, ScoreOverlay, advice_color, difference, paint_pull_table, score_grade
+from .paths import CACHE, FROZEN
 from .preferences import (AUTO_TEMPLATE, DEFAULT_LIMITS, load_template_preferences, parse_target,
                           parse_limits, save_template_preferences)
 from .recognition import Echo, same_tuning_echo
@@ -38,7 +39,7 @@ from .template_selector import TemplateSelector
 from .window_scale import WindowScale
 
 ROOT = Path(__file__).resolve().parents[1]
-TEMPLATE_PREFERENCES = ROOT / "cache" / "score-preferences.json"
+TEMPLATE_PREFERENCES = CACHE / "score-preferences.json"
 PROJECT_URL = "https://wuwa.icehe.life/wuwa-score"
 AUTHOR_URL = "https://wuwa.icehe.life/wuwa-score"
 
@@ -101,6 +102,8 @@ def startup_position(saved, width, height, areas):
 
 def launch_after_exit():
     # Let the old process release OCR DLLs before start.cmd updates dependencies.
+    if FROZEN:
+        return subprocess.Popen([sys.executable], cwd=Path(sys.executable).parent)
     launcher = ROOT / "start.cmd"
     if not launcher.is_file():
         raise FileNotFoundError(f"找不到启动脚本 {launcher}")
@@ -444,6 +447,8 @@ class ScoreWindow:
         root.after(60, self.poll)
 
     def start_checks(self):
+        if FROZEN:
+            return
         if self.startup_check is not None:
             self.root.after_cancel(self.startup_check)
             self.startup_check = None
@@ -738,6 +743,10 @@ class ScoreWindow:
                                         command=lambda: self.start_update("templates"))
         self.program_button.grid(row=1, column=0, sticky="ew", padx=(0, 5), pady=(8, 0))
         self.update_button.grid(row=1, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
+        if FROZEN:
+            self.update_button.grid_remove()
+            self.program_button.grid_configure(columnspan=2, padx=0)
+            self.program_button.configure(text="下载新版安装包（含评分模板）")
         self.tabs.bind("<<NotebookTabChanged>>", self.on_tab_changed, add="+")
         self.restart_button = ttk.Button(actions, text="重启", style="Score.TButton", command=self.restart)
         self.restart_button.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -1013,6 +1022,9 @@ class ScoreWindow:
         self.close()
 
     def start_update(self, target):
+        if FROZEN:
+            webbrowser.open("https://github.com/IceHe/wuwa-score/releases/latest")
+            return
         if self.update_job is not None or self.program_updated:
             return
         title = "更新软件" if target == "program" else "更新角色评分模板"
