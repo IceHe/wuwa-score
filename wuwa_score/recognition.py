@@ -83,6 +83,8 @@ class Echo:
     confidences: tuple[float, ...] = field(default=(), compare=False, repr=False)
     conflicts: tuple[tuple[int, StatRow, float], ...] = field(default=(), compare=False, repr=False)
 
+    equipped_slot: int | None = None
+
     @property
     def equipped_template(self):
         return template_for_equipped_names(self.equipped_names)

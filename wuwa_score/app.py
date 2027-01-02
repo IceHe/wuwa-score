@@ -19,6 +19,7 @@ import webbrowser
 
 from . import tuning
 from .analysis_window import AnalysisWindow
+from .loadout import LoadoutWindow
 from .timing import timings
 from .theme import ACCENT, BG, FONT, MUTED, PANEL, TEXT
 from .build_info import build_label
@@ -121,6 +122,7 @@ class ScoreWindow:
         self.quick_polls = 0
         self.echo = None
         self.analysis = None
+        self.loadout = None
         self.history = []
         self.detail_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="Echo details")
         self.detail_job = None
@@ -379,8 +381,13 @@ class ScoreWindow:
         self.scan_wait = None
         self.key_down = False
         self.retry_until = 0
-        ttk.Button(content, text="声骸分析", style="Score.TButton", command=self.open_analysis).grid(
-            row=5, column=0, sticky="ew", pady=(8, 0))
+        tools = tk.Frame(content, bg=BG)
+        tools.grid(row=5, column=0, sticky="ew", pady=(8, 0))
+        tools.columnconfigure((0, 1), weight=1, uniform="tools")
+        ttk.Button(tools, text="声骸分析", style="Score.TButton", command=self.open_analysis).grid(
+            row=0, column=0, sticky="ew", padx=(0, 4))
+        ttk.Button(tools, text="整套识别", style="Score.TButton", command=self.open_loadout).grid(
+            row=0, column=1, sticky="ew", padx=(4, 0))
 
         footer = tk.Frame(root, bg=PANEL, padx=8, pady=3)
         footer.grid(row=1, column=0, sticky="ew", padx=14, pady=(0, 10))
@@ -1118,7 +1125,7 @@ class ScoreWindow:
                     continue
                 self.last_sequence = update.sequence
             # Coalesce pending paints but preserve explicit clears, pulls and device events.
-            if (events and getattr(events[-1], "echo", None) and
+            if (not self.loadout and events and getattr(events[-1], "echo", None) and
                     (getattr(update, "echo", None) or (getattr(update, "clear", False) and not update.keep_left))):
                 events[-1] = update
             else:
@@ -1158,6 +1165,8 @@ class ScoreWindow:
                         self.detail_source = (update.detail, self.echo, self.history[0])
                         self.detail_due = monotonic() + .35
                 self.render()
+                if self.loadout and self.echo:
+                    self.loadout.observe(self.echo)
         self.poll_policy()
         self.poll_update()
         if self.restarting:
@@ -1206,6 +1215,8 @@ class ScoreWindow:
             self.overlay.hide()
         elif self.pulls is not None:
             self.overlay.show(self.game, pulls=self.pulls)
+        elif self.loadout and self.loadout.live:
+            self.overlay.show(self.game, loadout=self.loadout.overlay_state(self.analyzing))
         elif self.analyzing and monotonic() < self.retry_until:
             self.overlay.show(self.game, status="正在重新识别…")
         elif self.analyzing and monotonic() - self.scan_wait >= 3:
@@ -1309,6 +1320,8 @@ class ScoreWindow:
                     self.history[0] = snapshot
                 if current is self.echo:
                     self.echo = enriched
+                    if self.loadout:
+                        self.loadout.observe(enriched, source=source)
                     self.echo_name.set(enriched.echo_name)
                     self.set_name.set(enriched.set_name)
                     if self.auto_match and not enriched.automatic_template:
@@ -1333,6 +1346,13 @@ class ScoreWindow:
             self.history.remove(entry)
         self.history.insert(0, entry)
         del self.history[100:]
+
+    def open_loadout(self):
+        if self.loadout is None:
+            self.loadout = LoadoutWindow(self, TEMPLATE_PREFERENCES.with_name("loadouts.json"))
+        else:
+            self.loadout.window.deiconify()
+            self.loadout.window.lift()
 
     def open_analysis(self):
         if self.analysis is None:

@@ -448,6 +448,7 @@ class EchoReader:
                 self.layouts[key] = layout.remember(image, echo, origin, end)
             if echo is None:
                 continue
+            slot = None
             if not tuning:
                 boxes = layout.equipped_badge(image, self.cells) if self.fast_enabled else None
                 if boxes is None:
@@ -456,7 +457,10 @@ class EchoReader:
                     boxes = self._read_boxes("equipped", badge, height, top=badge_top, scale=1.5)
                 self.equipped_names = find_equipped_names(boxes)
                 self.resonator.open_slot(self.equipped_names, image, _selected_card)
-            return replace(echo, comparison_left=left, comparison_pending=side == "right" and left is None,
+                # The highlight stays on the slot even while previewing a replacement.
+                if any(box.text in {"卸下", "卸下声骸"} for box in boxes):
+                    slot = equipped_slot(image.crop(slot_bounds(width, height)))
+            return replace(echo, equipped_slot=slot, comparison_left=left, comparison_pending=side == "right" and left is None,
                            equipped_names=self.equipped_names, context_role_id=self.resonator.slot_role)
         self.equipped_names = ()
         return None

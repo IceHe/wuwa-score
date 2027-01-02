@@ -260,14 +260,14 @@ class ScoreOverlay:
             self._advance_fade()
 
     def show(self, game, echo=None, score=None, template=None, *, status=None, pulls=None,
-             limits=DEFAULT_LIMITS, left_score=None, pinned_score=None, roll_hint=""):
+             limits=DEFAULT_LIMITS, left_score=None, pinned_score=None, roll_hint="", loadout=None):
         gain = self._upgrade_feedback(game, echo, score, template)
         state = (game, echo, score, template, status, pulls, limits, left_score, pinned_score,
-                 gain or roll_hint)
+                 gain or roll_hint, loadout)
         if self.drawn == state:
             self._advance_fade()
             return
-        if status is None and pulls is None and (echo is None or not echo.anchors):
+        if loadout is None and status is None and pulls is None and (echo is None or not echo.anchors):
             self.hide()
             return
 
@@ -275,7 +275,9 @@ class ScoreOverlay:
                           (game, template, limits, left_score, pinned_score))
         left, top, right, bottom = game.bounds
         width, height = right - left, bottom - top
-        if pulls is not None:
+        if loadout is not None:
+            self._paint_loadout(width, height, *loadout)
+        elif pulls is not None:
             self.canvas.delete("all")
             table_width = 300
             paint_pull_table(self.canvas, (width - table_width) // 2, round(height * .095),
@@ -297,6 +299,32 @@ class ScoreOverlay:
             self.window.withdraw()
             self.drawn = None
             self._track_score(None, None, None)
+
+    def _paint_loadout(self, width, height, name, values, selected, hint):
+        canvas = self.canvas
+        canvas.delete("all")
+        size = max(11, min(26, round(height * .018)))
+        title = (FONT, -size, "bold")
+        body = (FONT, -round(size * .88))
+        filled = [v for v in values if v is not None]
+        label = "总分" if len(filled) == 5 else "小计"
+        x, y = round(width * .44), round(height * .095)
+        step = round(size * 3.65)
+        edge = round(step * 2.5 + size * .5)
+        panel = canvas.create_rectangle(x-edge, y, x+edge, y, fill=BACKGROUND, width=0)
+        canvas.create_text(x, y+size, text=f"{name}  ·  {len(filled)}/5    {label} {sum(filled):.2f}",
+                           fill=MAIN_COLOR, font=title)
+        for i, value in enumerate(values):
+            cx = x + (i-2)*step
+            color = MAIN_COLOR if i == selected else WHITE if value is not None else POTENTIAL_COLOR
+            canvas.create_rectangle(cx-step//2+2, y+size*2, cx+step//2-2, y+size*4.8,
+                                    fill="#21374A" if value is not None else "#192533", width=0)
+            canvas.create_text(cx, y+size*2.72, text=f"{i+1} 槽", fill=color, font=body)
+            canvas.create_text(cx, y+size*4, text="—" if value is None else f"{value:.2f}",
+                               fill=color, font=title)
+        note = canvas.create_text(x, y+size*5.2, anchor="n", text=hint, width=edge*2-size,
+                                  justify="center", fill=WHITE, font=body)
+        canvas.coords(panel, x-edge, y, x+edge, canvas.bbox(note)[3]+size//2)
 
     def hide(self):
         self.tuning_base = None

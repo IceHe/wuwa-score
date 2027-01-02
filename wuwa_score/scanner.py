@@ -73,7 +73,7 @@ def _status(echo):
 
 
 def _echo_values(echo):
-    return (echo.cost, echo.equipped_names, echo.context_role_id, echo.comparison_pending,
+    return (echo.cost, echo.equipped_slot, echo.equipped_names, echo.context_role_id, echo.comparison_pending,
             _echo_values(echo.comparison_left) if echo.comparison_left else None,
             tuple((row.stat_name, row.value) for row in echo.main_rows + echo.sub_rows))
 

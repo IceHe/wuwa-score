@@ -1,0 +1,71 @@
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import tkinter as tk
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from PIL import Image, ImageDraw
+
+from wuwa_score.loadout import Loadout, LoadoutWindow, read_records
+from wuwa_score.ocr import EchoReader
+from wuwa_score.overlay import ScoreOverlay
+from wuwa_score.recognition import Echo, StatRow, TextBox
+from wuwa_score.scoring import current_points
+
+
+def sample(slot):
+    return Echo((4, 3, 3, 1, 1)[slot], (StatRow("攻击", 20, "20"),),
+                (StatRow("暴击", 8.1, "8.1%"),), context_role_id="1312", equipped_slot=slot)
+
+
+class TestLoadout(unittest.TestCase):
+    def test_slot_must_be_selected_and_equipped(self):
+        with patch("wuwa_score.ocr.DetailOcr"):
+            reader = EchoReader()
+        reader.fast_enabled = False
+        reader._left_header = Mock(return_value={"替换声骸"})
+        reader._read_panel = Mock(return_value=replace(sample(0), equipped_slot=None))
+        image = Image.new("RGB", (1600, 900))
+        ImageDraw.Draw(image).ellipse((57, 490, 127, 560), outline="#f5ea9c", width=3)
+        for action, expected in (("替换", None), ("卸下", 3)):
+            reader._read_boxes = Mock(return_value=[TextBox(action, .8, .91, .94, .012)])
+            self.assertEqual(expected, reader.read(image, prefer_tuning=False).equipped_slot)
+
+    def test_collect_once_per_slot_and_one_role(self):
+        data = Loadout()
+        for slot in (2, 2, 1, 0):
+            self.assertFalse(data.collect(sample(slot), "安娜"))
+        self.assertEqual(len(data.slots), 3)
+        for changes in (dict(context_role_id="1511"), dict(review="复核中"), dict(equipped_slot=None),
+                        dict(equipped_names=("露西",)), dict(cost=4)):
+            self.assertTrue(data.collect(replace(sample(3), **changes)))
+        for slot in (4, 3):
+            self.assertFalse(data.collect(sample(slot)))
+        self.assertEqual(data.total, round(sum(current_points("安娜", sample(i)) for i in range(5)), 2))
+
+    def test_window_overlay_and_saved_record(self):
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        owner = SimpleNamespace(root=root, auto_match=True, topmost=tk.BooleanVar(value=False),
+                                rescan=Mock(), refresh_overlay=Mock())
+        path = Path(self.enterContext(TemporaryDirectory())) / "loadouts.json"
+        window = LoadoutWindow(owner, path)
+        overlay = ScoreOverlay(root)
+        for slot in (4, 1, 3, 2, 0):
+            echo = sample(slot)
+            window.observe(echo)
+            overlay._paint_loadout(1600, 900, *window.overlay_state(False))
+        self.assertEqual(len(read_records(path)["1312"]["slots"]), 5)
+        window.observe(replace(echo, echo_name="鸣钟之龟"), source=echo)
+        self.assertEqual("鸣钟之龟", read_records(path)["1312"]["slots"][0]["name"])
+        total = window.data.total
+        window.start()
+        window.list_saved()
+        window.history.current(0)
+        window.show_saved(None)
+        self.assertEqual(total, window.data.total)
+        self.assertFalse(window.live)
+        window.close()
