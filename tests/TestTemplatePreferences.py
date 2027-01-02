@@ -902,6 +902,32 @@ class TestTemplatePreferences(unittest.TestCase):
             window.render()
             self.assertEqual(window.grade.cget("text"), "")
 
+    def test_loadout_overlay_waits_for_an_echo(self):
+        from wuwa_score.capture import GameWindow
+
+        game = GameWindow(1, (0, 0, 1600, 900))
+        with (score_window() as window, patch.object(app, "foreground_game", return_value=game),
+              patch.object(window.overlay, "show") as show, patch.object(window.overlay, "hide") as hide):
+            window.open_loadout()
+            window.loadout.set_account("123456789")
+            window.loadout.select_role("1312")
+            window.game = game
+            window.refresh_overlay()
+            show.assert_not_called()
+            hide.assert_called()
+
+            window.echo = Echo(3, (), ())
+            window.refresh_overlay()
+            show.assert_called_once_with(game, loadout=window.loadout.overlay_state(False))
+
+            show.reset_mock()
+            hide.reset_mock()
+            window.echo = None
+            window.analyzing = True
+            window.refresh_overlay()
+            show.assert_not_called()
+            hide.assert_called_once()
+
     def test_overlay_shows_only_action(self):
         from wuwa_score.capture import GameWindow
         game = GameWindow(1, (0, 0, 1600, 900))

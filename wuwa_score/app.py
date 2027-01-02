@@ -1244,7 +1244,10 @@ class ScoreWindow:
         elif self.pulls is not None:
             self.overlay.show(self.game, pulls=self.pulls)
         elif self.loadout:
-            self.overlay.show(self.game, loadout=self.loadout.overlay_state(self.analyzing))
+            if self.echo is None:
+                self.overlay.hide()
+            else:
+                self.overlay.show(self.game, loadout=self.loadout.overlay_state(self.analyzing))
         elif self.analyzing and monotonic() < self.retry_until:
             self.overlay.show(self.game, status="正在重新识别…")
         elif self.analyzing and monotonic() - self.scan_wait >= 3:
