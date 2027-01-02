@@ -8,6 +8,12 @@ import numpy as np
 from PIL import Image
 
 from .scoring import role_for_equipped_names
+from .template_aliases import ROLE_NOTES
+
+
+# Columns of rover_icons.npz: Havoc, Aero, Electro, Spectro.
+ROVERS = {"男漂": ("1605", "1406", "1309", "1501"),
+          "女漂": ("1604", "1408", "1310", "1502")}
 
 
 _HEIGHT = 768
@@ -76,6 +82,51 @@ def _portrait_scores(portrait):
     ), reverse=True)
 
 
+@lru_cache(maxsize=1)
+def _icons():
+    with np.load(Path(__file__).with_name("rover_icons.npz"), allow_pickle=False) as data:
+        return dict(data)
+
+
+def _crop(image, x, y, radius):
+    # Coordinates in the 900p reference layout.
+    scale = image.height / 900
+    bounds = tuple(round(v * scale) for v in (x-radius, y-radius, x+radius, y+radius))
+    return image.crop(bounds).resize((2*radius, 2*radius), Image.Resampling.BILINEAR)
+
+
+def _icon(image, x, y, kind):
+    icons = _icons()[kind]
+    sample = np.asarray(_crop(image, x, y, icons.shape[1] // 2 + 5))
+    ranked = sorted((cv2.matchTemplate(sample, icon, cv2.TM_CCOEFF_NORMED).max(), i)
+                    for i, icon in enumerate(icons))
+    score, index = ranked[-1]
+    if score >= .62 and score - ranked[-2][0] >= .12:
+        return index
+    return None
+
+
+def _small_rover(image, x, y):
+    portrait = _crop(image, x, y, 11).convert("L").resize((56, 56))
+    texture = np.asarray(portrait, dtype=np.float32)
+    texture -= cv2.GaussianBlur(texture, (0, 0), 2)
+    for role, reference, mask in portrait_fingerprints():
+        if role in ("1605", "1604") and any(
+                _texture_score(texture, reference, mask, side) >= .55 for side in (35, 38, 41, 32, 29)):
+            return ROLE_NOTES[role]
+    return None
+
+
+def _wearer(image, card):
+    if card is not None:
+        # Card centres are relative to the list crop at 450p, starting at 11% height.
+        x, y = card[0]*2 - 34, card[1]*2 + 55
+        rover = _small_rover(image, x, y)
+        if rover:
+            return rover, _icon(image, x, y+24, "attribute")
+    return _small_rover(image, image.width * 900 / image.height - 328, 794), None
+
+
 def _head_sample(image):
     width, height = image.size
     crop = image.crop((round(width * .43), round(height * .13), round(width * .57), round(height * .36)))
@@ -92,6 +143,8 @@ class ResonatorTracker:
         self.matches = 0
         self.active = False
         self.slot_role = None
+        self.rover = None
+        self.pending_role = None
 
     def observe(self, image, portrait):
         self.active = True
@@ -100,7 +153,14 @@ class ResonatorTracker:
         self.role = role
         # Keep the selected character through missing portraits and animations.
         if self.confirmed:
-            self.slot_role = self.confirmed
+            if self.confirmed in ROVERS:
+                if self.rover != self.confirmed:
+                    self.slot_role = None
+                self.rover = self.confirmed
+            else:
+                self.rover = None
+                self.slot_role = self.confirmed
+            self.pending_role = None
         if self.matches >= 3 and strong:
             head = _head_sample(image)
             if head.std() >= 10:
@@ -110,15 +170,48 @@ class ResonatorTracker:
     def confirmed(self):
         return self.role if self.matches >= 2 else None
 
-    def open_slot(self, names):
-        # Only the first known wearer can fill a missed Resonator selection.
-        # In the backpack the wearer belongs solely to the current Echo.
-        if self.active and self.slot_role is None:
-            self.slot_role = role_for_equipped_names(names)
+    def open_slot(self, names, image, selected_card):
+        # A backpack selection never locks the next card to this wearer.
+        if not self.active:
+            self.slot_role = self.rover = self.pending_role = None
+        elif self.slot_role and not self.rover:
+            return self.slot_role
+
+        role = role_for_equipped_names(names)
+        if role and not self.rover:
+            if self.active:
+                self.slot_role = role
+            return self.slot_role
+
+        index = None
+        if self.active and self.rover:
+            index = _icon(image, image.width * 450 / image.height + 92, 53, "recommendation")
+        if index is None:
+            wearer, attribute = _wearer(image, selected_card(image))
+            if not wearer or (self.rover and wearer != self.rover):
+                self.pending_role = None
+                return self.slot_role
+            self.rover = wearer
+            if self.active:
+                index = _icon(image, image.width * 450 / image.height + 92, 53, "recommendation")
+            if index is None:
+                index = attribute
+
+        candidate = ROVERS[self.rover][index] if index is not None else None
+        if candidate and self.slot_role and candidate != self.slot_role and candidate != self.pending_role:
+            self.pending_role = candidate
+        else:
+            self.pending_role = None
+            if candidate:
+                self.slot_role = candidate
         return self.slot_role
 
     def _identify(self, image, portrait):
-        ranked = _portrait_scores(portrait)
+        # The four forms share one portrait per gender. Count each only once.
+        scores = {}
+        for score, role in _portrait_scores(portrait):
+            scores.setdefault(ROLE_NOTES.get(role, role), score)
+        ranked = sorted(((score, role) for role, score in scores.items()), reverse=True)
         if not ranked:
             return None, False
         score, role = ranked[0]

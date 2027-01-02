@@ -104,6 +104,43 @@ class TestResonator(unittest.TestCase):
         self.reader._read_panel.return_value = Echo(3, (), ())
         self.assertEqual("丽贝卡", self.reader.read(self.blank).automatic_template)
 
+    def test_rover_portrait_groups_forms_and_keeps_priority_over_wearer(self):
+        from wuwa_score.resonator import _icons
+        for gender, roles in (("男漂", ("1605", "1406", "1309", "1501")),
+                              ("女漂", ("1604", "1408", "1310", "1502"))):
+            self.reader.reset_resonator()
+            self.header = {"属性"}
+            with patch("wuwa_score.resonator._portrait_scores",
+                       return_value=[(.8, role) for role in roles] + [(.3, "1511")]):
+                for _ in range(2):
+                    self.reader.read(overview("1308"))
+            self.header = {"替换声骸"}
+            self.badge = labels("露西装配中")
+            previous = None
+            for icon, name in zip(_icons()["recommendation"], ("暗主", "风主", "雷主", "光主")):
+                frame = Image.new("RGB", (1600, 900))
+                frame.paste(Image.fromarray(icon), (878, 39))
+                if previous:
+                    self.assertEqual(previous, self.reader.read(frame).automatic_template)
+                    self.assertTrue(self.reader.resonator.pending_role)
+                previous = f"{name}（{gender}）"
+                self.assertEqual(previous, self.reader.read(frame).automatic_template)
+                self.assertIsNone(self.reader.resonator.pending_role)
+
+    def test_backpack_uses_card_attribute_and_does_not_lock_rover(self):
+        from wuwa_score.resonator import _icons
+        self.header = {"背包"}
+        self.badge = labels("自定义名字装配中")
+        with patch("wuwa_score.ocr._selected_card", return_value=(112.5, 48)), patch(
+                "wuwa_score.resonator._small_rover", return_value="女漂"):
+            for icon, name in zip(_icons()["attribute"], ("暗主", "风主", "雷主", "光主")):
+                frame = Image.new("RGB", (1600, 900))
+                frame.paste(Image.fromarray(icon), (182, 166))
+                frame.paste(Image.fromarray(_icons()["recommendation"][0]), (878, 39))
+                self.assertEqual(f"{name}（女漂）", self.reader.read(frame).automatic_template)
+        self.badge = labels("露西装配中")
+        self.assertEqual("露西", self.reader.read(self.blank).automatic_template)
+
     def test_head_cannot_confirm_a_portrait_from_a_blank_model_area(self):
         frame = overview("1308")
         tracker = ResonatorTracker()

@@ -476,6 +476,11 @@ def _scan_session(updates, stop, capture, prefer_gpu, sequence, watch, rescan=No
             publish(Update("请打开声骸详情、强化或唤取页面", clear=True))
             stop.wait(WATCH_INTERVAL)
             continue
+        if echo is not None and isinstance(reader.resonator.pending_role, str) and echo.anchors[0].left > .5:
+            # Confirm a change of Rover attribute before publishing the new item's score.
+            start_switch(game)
+            stop.wait(WATCH_INTERVAL)
+            continue
         if echo is not None and scored is not None:
             tuning = echo.anchors[0].left < 0.5
             if tuning != prefer_tuning:

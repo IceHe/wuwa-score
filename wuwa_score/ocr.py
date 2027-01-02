@@ -14,6 +14,7 @@ from .predictors import DetailOcr
 from .timing import timings
 from .recognition import TextBox, clean, find_echo, find_equipped_names, missing_stat_lines, stat_region
 from .resonator import ResonatorTracker, selected_portrait
+from .template_aliases import ROLE_NOTES
 
 
 OCR_OPTIONS = {"use_npu": False, "use_angle_cls": False, "det_limit_side_len": 1280}
@@ -242,6 +243,10 @@ def echo_panel_signature(image, echo, *, secondary=False):
                                         box.right * width, (box.y + box.height) * height))
     stats = tuple(_text_signature(image, region, white_text=not tuning and i < len(regions) - 2)
                   for i, region in enumerate(regions))
+    if not tuning and echo.context_role_id in ROLE_NOTES:
+        # Switching Rover forms can leave the same card and stat rows visible.
+        stats += (_text_signature(image, (width/2 + height*.086, height*.042,
+                                          width/2 + height*.119, height*.076)),)
     left_count = 0
     if echo.comparison_left is not None:
         left = echo_panel_signature(image, echo.comparison_left, secondary=True)
@@ -450,7 +455,7 @@ class EchoReader:
                     badge = image.crop((right_edge, badge_top, width, round(height * 0.96)))
                     boxes = self._read_boxes("equipped", badge, height, top=badge_top, scale=1.5)
                 self.equipped_names = find_equipped_names(boxes)
-                self.resonator.open_slot(self.equipped_names)
+                self.resonator.open_slot(self.equipped_names, image, _selected_card)
             return replace(echo, comparison_left=left, comparison_pending=side == "right" and left is None,
                            equipped_names=self.equipped_names, context_role_id=self.resonator.slot_role)
         self.equipped_names = ()
